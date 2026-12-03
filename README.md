@@ -5,7 +5,7 @@ acessa pelo seu subdomínio (`acme.sonand.com.br`), com usuários e dados isolad
 A Sonand gerencia as empresas pelo console (`admin.sonand.com.br`).
 
 Módulos: **Tickets**, **Estoque**, **Acessos** e **Contas a Pagar**.
-Convenções e escopo: [`CLAUDE.md`](CLAUDE.md). Deploy em GCP/AWS: [`docs/DEPLOY.md`](docs/DEPLOY.md).
+Convenções e escopo: [`CLAUDE.md`](CLAUDE.md). Deploy em GCP/AWS: [`docs/DEPLOY.md`](docs/DEPLOY.md). Integração com outros sistemas (chaves de API, exemplos): [`docs/API.md`](docs/API.md).
 
 ## Subindo localmente (Docker)
 

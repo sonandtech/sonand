@@ -538,6 +538,16 @@ async def _next_number(db: AsyncSession) -> int:
     return number
 
 
+async def requester_by_email(db: AsyncSession, email: str) -> User:
+    """Usuário ativo da empresa com esse e-mail (integrações abrindo em nome de alguém)."""
+    user = await db.scalar(
+        select(User).where(func.lower(User.email) == email.strip().lower(), User.is_active)
+    )
+    if user is None:
+        raise _bad_request("requester_email não é de um usuário ativo da empresa")
+    return user
+
+
 async def create_ticket(
     db: AsyncSession,
     storage: Storage,

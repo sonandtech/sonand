@@ -15,6 +15,7 @@ from app.modules.contas.router import router as contas_router
 from app.modules.dashboards.router import router as dashboards_router
 from app.modules.departments.router import router as departments_router
 from app.modules.estoque.router import router as estoque_router
+from app.modules.integrations.router import router as integrations_router
 from app.modules.platform.router import router as platform_router
 from app.modules.tickets import inbound as ticket_inbound
 from app.modules.tickets.router import router as tickets_router
@@ -45,9 +46,32 @@ async def _lifespan(app: FastAPI):
         t.cancel()
 
 
+API_DESCRIPTION = """
+API da plataforma Sonand. Tudo o que a interface faz passa por aqui.
+
+**Endereço:** cada empresa usa o próprio subdomínio, ex. `https://suaempresa.sonand.com.br/api/...`.
+
+**Autenticação para integrações:** crie uma chave em *Administração › Integrações (API)* e envie
+`Authorization: Bearer snd_...` (ou `X-API-Key: snd_...`). A chave age como o admin que a criou;
+chaves `read` só fazem GET.
+
+Guia com exemplos: `docs/API.md` no repositório.
+"""
+
+
 def create_app() -> FastAPI:
     settings = get_settings()
-    app = FastAPI(title="Sonand — Plataforma de TI", version="0.1.0", lifespan=_lifespan)
+    app = FastAPI(
+        title="Sonand — API",
+        version="1.0.0",
+        description=API_DESCRIPTION,
+        lifespan=_lifespan,
+        # Sob /api: não colide com as rotas do frontend e fica fora da CSP do app
+        # (a página de documentação carrega o Swagger UI / ReDoc de CDN).
+        docs_url="/api/docs",
+        redoc_url="/api/redoc",
+        openapi_url="/api/openapi.json",
+    )
     if settings.cors_origins:  # em produção o frontend é servido pela própria API
         app.add_middleware(
             CORSMiddleware,
@@ -65,6 +89,7 @@ def create_app() -> FastAPI:
     app.include_router(contas_router)
     app.include_router(dashboards_router)
     app.include_router(departments_router)
+    app.include_router(integrations_router)
     app.include_router(platform_router)
 
     @app.get("/api/health", tags=["health"])

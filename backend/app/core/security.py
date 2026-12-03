@@ -9,14 +9,23 @@ from functools import lru_cache
 from typing import Annotated, Literal
 
 import jwt
-from fastapi import Depends, HTTPException, status
-from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from fastapi import Depends, HTTPException, Request, status
+from fastapi.security import APIKeyHeader, HTTPAuthorizationCredentials, HTTPBearer
 
 from app.core.config import Settings, get_settings
 from app.core.tenancy import CurrentTenant, TenantDB
+from app.modules.integrations import service as api_keys
 from app.modules.users.models import Role, User
 
-bearer = HTTPBearer(auto_error=False)
+bearer = HTTPBearer(
+    auto_error=False,
+    description="Token de sessão (login) ou chave de API (`snd_...`) no cabeçalho Authorization.",
+)
+api_key_header = APIKeyHeader(
+    name="X-API-Key",
+    auto_error=False,
+    description="Alternativa ao Authorization: a chave de API (`snd_...`) neste cabeçalho.",
+)
 ISSUER = "sonand"
 Audience = Literal["tenant", "platform"]
 MS_JWKS_URL = "https://login.microsoftonline.com/common/discovery/v2.0/keys"
@@ -86,11 +95,18 @@ def validate_microsoft_token(token: str, settings: Settings) -> dict:
 
 
 async def get_current_user(
+    request: Request,
     creds: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)],
+    api_key: Annotated[str | None, Depends(api_key_header)],
     tenant: CurrentTenant,
     db: TenantDB,
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> User:
+    token = api_key or (creds.credentials if creds else None)
+    if token is None:
+        raise unauthorized()
+    if api_keys.is_api_key(token):
+        return await api_keys.authenticate(db, token, request)
     if creds is None:
         raise unauthorized()
     claims = decode_token(creds.credentials, aud="tenant", settings=settings)

@@ -19,9 +19,10 @@ from app.core.config import get_settings
 from app.core.security import AdminUser, CurrentUser, StaffUser
 from app.core.storage import Storage, get_storage
 from app.core.tenancy import CurrentTenant, TenantDB
+from app.modules.integrations import service as api_keys
 from app.modules.notifications.service import TicketNotifier
 from app.modules.tickets import inbound, metrics, service
-from app.modules.tickets.models import Category, Priority, Status
+from app.modules.tickets.models import Category, Priority, Source, Status
 from app.modules.tickets.schemas import (
     DashboardCounts,
     InboundEmailOut,
@@ -169,6 +170,7 @@ Notify = Annotated[TicketNotifier, Depends(_notifier)]
 
 @router.post("", response_model=TicketDetail, status_code=201)
 async def create_ticket(
+    request: Request,
     db: DB,
     notify: Notify,
     storage: Store,
@@ -178,19 +180,32 @@ async def create_ticket(
     category: Annotated[Category, Form()],
     priority: Annotated[Priority, Form()] = Priority.medium,
     department_id: Annotated[int | None, Form()] = None,
+    requester_email: Annotated[
+        str | None,
+        Form(
+            max_length=254,
+            description="Só com chave de API: abre o chamado em nome deste usuário ativo.",
+        ),
+    ] = None,
     files: Annotated[list[UploadFile] | None, File()] = None,
 ):
+    """Abre um chamado (multipart/form-data, para aceitar anexos)."""
     pending = await service.read_uploads(files)
+    from_api = api_keys.via_api_key(request)
+    if requester_email and not from_api:
+        raise HTTPException(400, "requester_email só vale para chamadas com chave de API")
+    requester = await service.requester_by_email(db, requester_email) if requester_email else user
     ticket = await service.create_ticket(
         db,
         storage,
-        user,
+        requester,
         title=title,
         description=description,
         category=category,
         priority=priority,
         files=pending,
         department_id=department_id,
+        source=Source.api if from_api else Source.web,
     )
     await notify.created(ticket)
     return await service.load_detail(db, ticket, user)

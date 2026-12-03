@@ -28,6 +28,7 @@ sonand/
         dashboards/  # painéis por pessoa (widgets em JSON)
         departments/ # setores: quem vê e atende os chamados de cada setor
         notifications/  # e-mails automáticos (templates + TicketNotifier)
+        integrations/   # chaves de API para outros sistemas
       main.py
     alembic/
     tests/
@@ -96,6 +97,13 @@ Campos do chamado: número sequencial legível por empresa (ex. SON-0001, prefix
 - Histórico citado é cortado (`clean_body`); anexos só imagem/PDF no limite, os demais são listados no texto; respostas automáticas e e-mails da própria Sonand são ignorados (frases específicas — não palavras soltas como "férias").
 - Cada mensagem é registrada uma vez em `ticket_inbound_emails` (idempotente, com o motivo quando ignorada). E-mails ao solicitante saem com `Reply-To` na caixa, para a resposta voltar ao chamado.
 - Chamado guarda a origem: `tickets.source` = web | email | api.
+
+## Integrações (API)
+
+- Guia para quem integra: `docs/API.md`. Referência gerada pelo FastAPI em `/api/docs`, `/api/redoc` e `/api/openapi.json` (sob `/api`, fora da CSP do app). Ao criar/alterar rotas, mantenha `description`/docstrings úteis: elas viram a documentação.
+- Chaves por empresa (`api_keys`, RLS): admin cria em Administração › Integrações (API); só o hash SHA-256 é gravado e o valor (`snd_...`) aparece uma vez. Enviada como `Authorization: Bearer` ou `X-API-Key`; `get_current_user` reconhece o prefixo e chama `integrations/service.authenticate`.
+- A chave age como o admin que a criou (deixa de valer se ele for desativado ou rebaixado), com escopo `read` (só GET) ou `write`; revogação e validade opcionais. Chaves não acessam `/api/integrations`, troca de senha nem logout-all.
+- `POST /api/tickets` via chave grava `source=api` e aceita `requester_email` (usuário ativo da empresa) para abrir em nome de alguém; sem chave, `requester_email` é 400.
 
 ## Módulo 2 — Estoque
 

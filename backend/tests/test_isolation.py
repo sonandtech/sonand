@@ -223,3 +223,15 @@ async def test_every_tenant_table_has_rls():
     assert len(rows) >= 10
     missing = [name for name, rls, policy in rows if not (rls and policy)]
     assert missing == [], f"tabelas sem RLS: {missing}"
+
+
+async def test_api_keys_are_isolated(acme, globex):
+    """Chave de uma empresa não vale no subdomínio de outra nem aparece na lista dela."""
+    a, g = await _pair(acme, globex)
+    key = (await a.post("/api/integrations/keys", json={"name": "Acme"})).json()
+    other = client(host(globex))
+    other.headers["Authorization"] = f"Bearer {key['key']}"
+    async with other:
+        assert (await other.get("/api/tickets")).status_code == 401
+    assert (await g.get("/api/integrations/keys")).json() == []
+    assert (await g.delete(f"/api/integrations/keys/{key['id']}")).status_code == 404
