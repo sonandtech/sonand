@@ -90,6 +90,13 @@ Campos do chamado: número sequencial legível por empresa (ex. SON-0001, prefix
 - Responsável só entre quem atende o setor (`handlers`); transferir (`PATCH department_id`) gera evento `department_changed`, avisa a equipe nova e tira o responsável que não atende o setor novo.
 - E-mail de chamado novo vai para membros do setor + admins. Estoque e Acessos continuam valendo para toda a equipe (não são por setor).
 
+### Chamados por e-mail
+- Caixa Microsoft 365 por empresa (`ticket_mail_settings`: caixa, ativa, setor padrão); leitura via Graph em `core/mailbox.py` (compartilhada com Contas). `TICKET_MAIL_INTEGRATION=simulated` traz e-mails de exemplo; em `live` o loop roda a cada `TICKET_MAIL_SYNC_MINUTES`.
+- Regras em `tickets/inbound.py`: remetente precisa ser usuário ativo (não cria usuário: licenças); assunto com `[PREFIXO-NNNN]` de chamado que o remetente vê e não está fechado → resposta pública (solicitante respondendo um resolvido reabre); senão → chamado novo (`source=email`, categoria Outros). Setor: endereço do setor nos destinatários (`departments.email`) → setor padrão → primeiro ativo.
+- Histórico citado é cortado (`clean_body`); anexos só imagem/PDF no limite, os demais são listados no texto; respostas automáticas e e-mails da própria Sonand são ignorados (frases específicas — não palavras soltas como "férias").
+- Cada mensagem é registrada uma vez em `ticket_inbound_emails` (idempotente, com o motivo quando ignorada). E-mails ao solicitante saem com `Reply-To` na caixa, para a resposta voltar ao chamado.
+- Chamado guarda a origem: `tickets.source` = web | email | api.
+
 ## Módulo 2 — Estoque
 
 - Itens (`inventory_items`): SKU único por empresa (maiúsculas), categoria, unidade, saldo, mínimo, local.

@@ -23,6 +23,7 @@ from app.modules.tickets.models import (
     Priority,
     SlaPolicy,
     SlaSettings,
+    Source,
     Status,
     Ticket,
     TicketAttachment,
@@ -443,6 +444,7 @@ async def load_detail(db: AsyncSession, ticket: Ticket, user: User) -> dict:
                 "requester",
                 "assignee",
                 "department",
+                "source",
                 "created_at",
                 "updated_at",
                 "resolved_at",
@@ -547,6 +549,7 @@ async def create_ticket(
     priority: Priority,
     files: list[PendingFile],
     department_id: int | None = None,
+    source: Source = Source.web,
 ) -> Ticket:
     title, description = title.strip(), description.strip()
     if not title or not description:
@@ -562,6 +565,7 @@ async def create_ticket(
         status=Status.open,
         requester_id=user.id,
         department_id=department.id,
+        source=source,
         created_at=now,
         updated_at=now,
     )

@@ -16,11 +16,16 @@ from app.core.db import Base, TenantScoped
 
 class Department(TenantScoped, Base):
     __tablename__ = "departments"
-    __table_args__ = (UniqueConstraint("tenant_id", "name", name="uq_departments_tenant_name"),)
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "name", name="uq_departments_tenant_name"),
+        UniqueConstraint("tenant_id", "email", name="uq_departments_tenant_email"),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String(80))
     description: Mapped[str | None] = mapped_column(String(200))
+    # endereço que leva e-mails direto para este setor (ex.: rh@empresa.com.br)
+    email: Mapped[str | None] = mapped_column(String(254))
     is_active: Mapped[bool] = mapped_column(default=True)
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
 

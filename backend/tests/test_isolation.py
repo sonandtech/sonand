@@ -99,6 +99,40 @@ async def test_payables_access_is_isolated(acme, globex):
     assert (await g.get("/api/payables/access")).json()["user_ids"] == []
 
 
+async def test_ticket_email_is_isolated(acme, globex, monkeypatch):
+    """Código de chamado de outra empresa no assunto não vira resposta nela."""
+    from datetime import timedelta
+
+    from app.core.config import get_settings
+    from app.core.db import utcnow
+    from app.core.mailbox import IncomingMessage
+    from app.modules.tickets import inbound
+
+    a, g = await _pair(acme, globex)
+    ta = await a.new_ticket(title="Segredo da Acme")
+
+    class Src:
+        async def fetch(self, tenant, mailbox, since):
+            return [
+                IncomingMessage(
+                    id="<x@test>",
+                    from_name=None,
+                    from_email=g.user.email,
+                    subject=f"RE: [{ta['code']}] Segredo",  # código da Acme na caixa da Globex
+                    received_at=utcnow() - timedelta(minutes=1),
+                    body="oi",
+                )
+            ]
+
+    monkeypatch.setattr(get_settings(), "ticket_mail_integration", "live")
+    monkeypatch.setattr(inbound, "GraphMailSource", lambda: Src())
+    await g.put("/api/tickets/email/settings", json={"mailbox": "c@globex.com", "enabled": True})
+    assert (await g.post("/api/tickets/email/sync")).json()["created"] == 1
+    assert (await a.get(f"/api/tickets/{ta['id']}")).json()["messages"] == []
+    assert (await a.get("/api/tickets/email/log")).json() == []
+    assert (await a.get("/api/tickets/email/settings")).json()["mailbox"] is None
+
+
 async def test_token_is_bound_to_its_company(acme, globex):
     a, _ = await _pair(acme, globex)
     token = create_token(sub=a.user.id, aud="tenant", tid=acme.id, settings=get_settings())

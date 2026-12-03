@@ -35,8 +35,15 @@ def build(
     button: tuple[str, str] | None = None,
     company: str,
     quote: str | None = None,
+    reply_to: str | None = None,
 ) -> Email:
-    footer = f"{company} · mensagem automática da Central de TI, não responda este e-mail."
+    """`reply_to`: caixa de chamados da empresa; responder o e-mail vira mensagem no chamado."""
+    footer = (
+        f"{company} · Central de atendimento. Responda este e-mail para falar com a equipe:"
+        " sua resposta entra no chamado."
+        if reply_to
+        else f"{company} · mensagem automática da Central de TI, não responda este e-mail."
+    )
     text = "\n\n".join([title, *lines])
     html_lines = [escape(line) for line in lines]
     if quote:
@@ -48,7 +55,13 @@ def build(
     if button:
         text += f"\n\n{button[0]}: {button[1]}"
     text += f"\n\n--\n{footer}"
-    return Email(to=to, subject=subject, text=text, html=_html(title, html_lines, button, footer))
+    return Email(
+        to=to,
+        subject=subject,
+        text=text,
+        html=_html(title, html_lines, button, footer),
+        headers={"Reply-To": reply_to} if reply_to else {},
+    )
 
 
 def invite(to: str, *, name: str, company: str, url: str, reset: bool, hours: int) -> Email:

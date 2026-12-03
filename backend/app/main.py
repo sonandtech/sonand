@@ -16,13 +16,14 @@ from app.modules.dashboards.router import router as dashboards_router
 from app.modules.departments.router import router as departments_router
 from app.modules.estoque.router import router as estoque_router
 from app.modules.platform.router import router as platform_router
+from app.modules.tickets import inbound as ticket_inbound
 from app.modules.tickets.router import router as tickets_router
 from app.modules.users.router import auth_router, tenant_router, users_router
 
 
 @asynccontextmanager
 async def _lifespan(app: FastAPI):
-    """Tarefas periódicas: acessos temporários vencidos e leitura da caixa de contas."""
+    """Tarefas periódicas: acessos vencidos e leitura das caixas (contas e chamados)."""
     settings = get_settings()
     tasks = []
     if settings.access_expiry_sweep_minutes > 0 and settings.app_env != "test":
@@ -33,6 +34,12 @@ async def _lifespan(app: FastAPI):
         and settings.app_env != "test"
     ):
         tasks.append(asyncio.create_task(contas_service.sync_loop(get_storage())))
+    if (
+        settings.ticket_mail_integration == "live"
+        and settings.ticket_mail_sync_minutes > 0
+        and settings.app_env != "test"
+    ):
+        tasks.append(asyncio.create_task(ticket_inbound.sync_loop(get_storage())))
     yield
     for t in tasks:
         t.cancel()

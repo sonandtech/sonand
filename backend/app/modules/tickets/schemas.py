@@ -1,10 +1,17 @@
 from datetime import date, datetime, time
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, model_validator
 
 from app.modules.departments.schemas import DepartmentRef
-from app.modules.tickets.models import Category, EventType, Priority, Status
+from app.modules.tickets.models import (
+    Category,
+    EventType,
+    InboundOutcome,
+    Priority,
+    Source,
+    Status,
+)
 from app.modules.users.schemas import UserRef
 
 
@@ -32,6 +39,7 @@ class TicketSummary(_Out):
     requester: UserRef
     assignee: UserRef | None
     department: DepartmentRef
+    source: Source
     created_at: datetime
     updated_at: datetime
     resolved_at: datetime | None
@@ -198,3 +206,44 @@ class MetricsOut(BaseModel):
     date_to: date
     team: OperatorMetrics
     operators: list[OperatorMetrics]
+
+
+# ---------------------------------------------------------------- chamados por e-mail
+
+
+class MailSettingsIn(BaseModel):
+    mailbox: EmailStr | None = None
+    enabled: bool = False
+    default_department_id: int | None = None
+
+
+class MailSettingsOut(_Out):
+    mailbox: str | None
+    enabled: bool
+    default_department_id: int | None
+    last_sync_at: datetime | None
+    last_sync_error: str | None
+    integration: str = "simulated"
+    microsoft_linked: bool = False
+
+
+class MailSyncResult(BaseModel):
+    created: int
+    replied: int
+    ignored: int
+    error: str | None = None
+
+
+class TicketRef(_Out):
+    id: int
+    code: str
+
+
+class InboundEmailOut(_Out):
+    id: int
+    received_at: datetime
+    from_email: str | None
+    subject: str | None
+    outcome: InboundOutcome
+    detail: str | None
+    ticket: TicketRef | None

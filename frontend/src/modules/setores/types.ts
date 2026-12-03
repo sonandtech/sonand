@@ -10,6 +10,7 @@ export interface Department extends DepartmentRef {
 
 /** Visão do admin: membros, setores que este pode ver e chamados em aberto. */
 export interface DepartmentAdmin extends Department {
+  email: string | null
   member_ids: number[]
   can_view_ids: number[]
   open_tickets: number
@@ -18,6 +19,7 @@ export interface DepartmentAdmin extends Department {
 export interface DepartmentInput {
   name: string
   description: string | null
+  email: string | null
   member_ids: number[]
   can_view_ids: number[]
   is_active?: boolean

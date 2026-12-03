@@ -184,6 +184,7 @@ async def list_admin(db: AsyncSession) -> list[DepartmentAdminOut]:
             id=d.id,
             name=d.name,
             description=d.description,
+            email=d.email,
             is_active=d.is_active,
             member_ids=sorted(members.get(d.id, [])),
             can_view_ids=sorted(access.get(d.id, [])),
@@ -229,7 +230,9 @@ async def _save(db: AsyncSession, *, commit: bool) -> None:
         await (db.commit() if commit else db.flush())
     except IntegrityError as e:
         await db.rollback()
-        raise HTTPException(status.HTTP_409_CONFLICT, "Já existe um setor com esse nome") from e
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "Já existe um setor com esse nome ou e-mail"
+        ) from e
 
 
 async def _commit(db: AsyncSession) -> None:
@@ -238,7 +241,11 @@ async def _commit(db: AsyncSession) -> None:
 
 
 async def create(db: AsyncSession, data: DepartmentIn) -> Department:
-    d = Department(name=data.name, description=(data.description or "").strip() or None)
+    d = Department(
+        name=data.name,
+        description=(data.description or "").strip() or None,
+        email=str(data.email).lower() if data.email else None,
+    )
     db.add(d)
     await _save(db, commit=False)
     await _set_members(db, d, data.member_ids)
@@ -255,6 +262,8 @@ async def update(db: AsyncSession, department_id: int, data: DepartmentUpdate) -
         d.name = data.name
     if "description" in data.model_fields_set:
         d.description = (data.description or "").strip() or None
+    if "email" in data.model_fields_set:
+        d.email = str(data.email).lower() if data.email else None
     if data.is_active is False and d.is_active:
         others = await db.scalar(
             select(func.count()).where(Department.is_active.is_(True), Department.id != d.id)

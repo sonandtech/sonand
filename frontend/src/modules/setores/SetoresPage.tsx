@@ -113,6 +113,7 @@ function Editor({
   const [form, setForm] = useState<DepartmentInput>(() => ({
     name: department?.name ?? '',
     description: department?.description ?? '',
+    email: department?.email ?? '',
     member_ids: department?.member_ids ?? [],
     can_view_ids: department?.can_view_ids ?? [],
     is_active: department?.is_active ?? true,
@@ -125,7 +126,13 @@ function Editor({
     e.preventDefault()
     if (!form.name.trim()) return toast.error('Dê um nome ao setor')
     save.mutate(
-      { ...form, id: department?.id, name: form.name.trim(), description: form.description?.trim() || null },
+      {
+        ...form,
+        id: department?.id,
+        name: form.name.trim(),
+        description: form.description?.trim() || null,
+        email: form.email?.trim() || null,
+      },
       {
         onSuccess: (d) => {
           toast.success(department ? 'Setor atualizado' : `Setor ${d.name} criado`)
@@ -168,6 +175,18 @@ function Editor({
               onChange={(e) => set({ description: e.target.value })}
               placeholder="Aparece para quem abre o chamado (opcional)"
             />
+          </div>
+
+          <div className="space-y-2">
+            <Label htmlFor="dep-email">E-mail do setor</Label>
+            <Input
+              id="dep-email"
+              type="email"
+              value={form.email ?? ''}
+              onChange={(e) => set({ email: e.target.value })}
+              placeholder="Ex.: rh@suaempresa.com.br (opcional)"
+            />
+            <p className="text-xs text-muted-foreground">E-mails enviados para este endereço viram chamados deste setor (veja Chamados por e-mail).</p>
           </div>
 
           <fieldset className="space-y-2">

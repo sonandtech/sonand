@@ -12,6 +12,8 @@ export type EventType =
   | 'category_changed'
   | 'department_changed'
 
+export type Source = 'web' | 'email' | 'api'
+
 export type SlaState = 'none' | 'ok' | 'due_soon' | 'breached' | 'paused' | 'met'
 
 export interface SlaInfo {
@@ -31,6 +33,8 @@ export interface TicketSummary {
   requester: UserRef
   assignee: UserRef | null
   department: DepartmentRef
+  /** por onde chegou: tela, e-mail ou integração (API) */
+  source: Source
   created_at: string
   updated_at: string
   resolved_at: string | null
@@ -155,4 +159,33 @@ export interface MetricsOut {
   date_to: string
   team: OperatorMetrics
   operators: OperatorMetrics[]
+}
+
+// ---------------------------------------------------------------- chamados por e-mail
+
+export interface MailSettings {
+  mailbox: string | null
+  enabled: boolean
+  default_department_id: number | null
+  last_sync_at: string | null
+  last_sync_error: string | null
+  integration: 'simulated' | 'live'
+  microsoft_linked: boolean
+}
+
+export interface MailSyncResult {
+  created: number
+  replied: number
+  ignored: number
+  error: string | null
+}
+
+export interface InboundEmail {
+  id: number
+  received_at: string
+  from_email: string | null
+  subject: string | null
+  outcome: 'created' | 'replied' | 'ignored'
+  detail: string | null
+  ticket: { id: number; code: string } | null
 }

@@ -4,6 +4,9 @@ import type { User } from '@/lib/types'
 import type {
   Category,
   DashboardCounts,
+  InboundEmail,
+  MailSettings,
+  MailSyncResult,
   Message,
   MetricsOut,
   SlaConfig,
@@ -136,5 +139,30 @@ export function useMetrics(dateFrom: string, dateTo: string) {
     queryKey: ['tickets', 'metrics', dateFrom, dateTo],
     queryFn: () => api<MetricsOut>('/tickets/metrics', { query: { date_from: dateFrom, date_to: dateTo } }),
     placeholderData: keepPreviousData,
+  })
+}
+
+// ---------------------------------------------------------------- chamados por e-mail (admin)
+
+export const useMailSettings = () =>
+  useQuery({ queryKey: ['tickets', 'email', 'settings'], queryFn: () => api<MailSettings>('/tickets/email/settings') })
+
+export const useMailLog = () =>
+  useQuery({ queryKey: ['tickets', 'email', 'log'], queryFn: () => api<InboundEmail[]>('/tickets/email/log') })
+
+export function useSaveMailSettings() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (data: { mailbox: string | null; enabled: boolean; default_department_id: number | null }) =>
+      api<MailSettings>('/tickets/email/settings', { method: 'PUT', json: data }),
+    onSuccess: (s) => qc.setQueryData(['tickets', 'email', 'settings'], s),
+  })
+}
+
+export function useMailSync() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: () => api<MailSyncResult>('/tickets/email/sync', { method: 'POST' }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ticketKeys.all }),
   })
 }

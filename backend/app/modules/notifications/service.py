@@ -9,6 +9,7 @@ Ninguém recebe aviso da própria ação.
 """
 
 from fastapi import BackgroundTasks, Request
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.mail import send_later
@@ -16,7 +17,7 @@ from app.core.urls import tenant_url
 from app.modules.departments import service as departments
 from app.modules.notifications import templates
 from app.modules.platform.models import Tenant
-from app.modules.tickets.models import Priority, Status, Ticket, TicketMessage
+from app.modules.tickets.models import Priority, Status, Ticket, TicketMailSettings, TicketMessage
 from app.modules.users.models import User
 
 PRIORITY_LABEL = {Priority.low: "Baixa", Priority.medium: "Média", Priority.high: "Alta"}
@@ -33,7 +34,11 @@ STATUS_TEXT = {
 
 class TicketNotifier:
     def __init__(
-        self, db: AsyncSession, background: BackgroundTasks, request: Request, tenant: Tenant
+        self,
+        db: AsyncSession,
+        background: BackgroundTasks,
+        request: Request | None,
+        tenant: Tenant,
     ):
         self.db, self.bg, self.request, self.tenant = db, background, request, tenant
 
@@ -53,6 +58,13 @@ class TicketNotifier:
         if t.assignee and t.assignee.is_active:
             return [] if t.assignee.id == actor.id else [t.assignee.email]
         return await self._team(t, exclude=actor)
+
+    async def _reply_to(self) -> str | None:
+        """Caixa de chamados ativa: respostas do solicitante por e-mail entram no chamado."""
+        if not hasattr(self, "_reply_cache"):
+            row = await self.db.scalar(select(TicketMailSettings))
+            self._reply_cache = row.mailbox if row and row.enabled and row.mailbox else None
+        return self._reply_cache
 
     def _mail(self, to: list[str], subject: str, title: str, lines: list[str], t: Ticket, **kw):
         if to:
@@ -75,8 +87,12 @@ class TicketNotifier:
             [t.requester.email],
             f"[{t.code}] Recebemos seu chamado: {t.title}",
             f"Chamado {t.code} aberto",
-            ["Recebemos seu chamado e a equipe de TI vai analisar.", f"Assunto: {t.title}"],
+            [
+                f"Recebemos seu chamado e a equipe de {t.department.name} vai analisar.",
+                f"Assunto: {t.title}",
+            ],
             t,
+            reply_to=await self._reply_to(),
         )
         self._mail(
             await self._team(t, exclude=t.requester),
@@ -119,6 +135,7 @@ class TicketNotifier:
                 [f"{author.name} respondeu o chamado {t.code}."],
                 t,
                 quote=excerpt,
+                reply_to=await self._reply_to(),
             )
 
     async def updated(
@@ -156,6 +173,7 @@ class TicketNotifier:
                 f"Seu chamado {what}",
                 [f"{t.code}: {t.title}", detail],
                 t,
+                reply_to=await self._reply_to(),
             )
 
     async def reopened(self, t: Ticket, actor: User) -> None:

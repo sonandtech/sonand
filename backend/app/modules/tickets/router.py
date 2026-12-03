@@ -15,14 +15,19 @@ from fastapi import (
 )
 from fastapi.responses import StreamingResponse
 
+from app.core.config import get_settings
 from app.core.security import AdminUser, CurrentUser, StaffUser
 from app.core.storage import Storage, get_storage
 from app.core.tenancy import CurrentTenant, TenantDB
 from app.modules.notifications.service import TicketNotifier
-from app.modules.tickets import metrics, service
+from app.modules.tickets import inbound, metrics, service
 from app.modules.tickets.models import Category, Priority, Status
 from app.modules.tickets.schemas import (
     DashboardCounts,
+    InboundEmailOut,
+    MailSettingsIn,
+    MailSettingsOut,
+    MailSyncResult,
     MessageOut,
     MetricsOut,
     SlaConfig,
@@ -112,6 +117,45 @@ async def get_metrics(
 ):
     """Métricas por operador. Admin vê toda a equipe; TI vê os próprios números e o total."""
     return await metrics.operator_metrics(db, date_from=date_from, date_to=date_to, viewer=user)
+
+
+# ---------------------------------------------------------------- chamados por e-mail
+
+
+def _mail_out(row, tenant) -> MailSettingsOut:
+    out = MailSettingsOut.model_validate(row)
+    out.integration = get_settings().ticket_mail_integration
+    out.microsoft_linked = bool(tenant.entra_tenant_id)
+    return out
+
+
+@router.get("/email/settings", response_model=MailSettingsOut)
+async def get_mail_settings(db: DB, tenant: CurrentTenant, _: AdminUser):
+    row = await inbound.get_settings_row(db)
+    await db.commit()
+    return _mail_out(row, tenant)
+
+
+@router.put("/email/settings", response_model=MailSettingsOut)
+async def put_mail_settings(data: MailSettingsIn, db: DB, tenant: CurrentTenant, _: AdminUser):
+    row = await inbound.update_settings(
+        db,
+        mailbox=str(data.mailbox) if data.mailbox else None,
+        enabled=data.enabled,
+        default_department_id=data.default_department_id,
+    )
+    return _mail_out(row, tenant)
+
+
+@router.post("/email/sync", response_model=MailSyncResult)
+async def sync_mail(db: DB, storage: Store, background: BackgroundTasks, _: AdminUser):
+    """Lê a caixa agora (em produção ela também é lida a cada TICKET_MAIL_SYNC_MINUTES)."""
+    return await inbound.sync(db, storage, background)
+
+
+@router.get("/email/log", response_model=list[InboundEmailOut])
+async def mail_log(db: DB, _: AdminUser):
+    return await inbound.recent_log(db)
 
 
 def _notifier(

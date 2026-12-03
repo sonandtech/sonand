@@ -9,6 +9,7 @@ import {
   KeyRound,
   LayoutDashboard,
   LogOut,
+  Mail,
   Menu,
   Monitor,
   Moon,
@@ -82,6 +83,7 @@ const GROUPS: { label: string; items: Item[] }[] = [
     items: [
       { to: '/admin/usuarios', label: 'Usuários', icon: Users, anim: 'group-hover/item:animate-pop', show: admin },
       { to: '/admin/setores', label: 'Setores', icon: Building2, anim: 'group-hover/item:animate-hop', show: admin },
+      { to: '/admin/email', label: 'Chamados por e-mail', icon: Mail, anim: 'group-hover/item:animate-wiggle', show: admin },
       { to: '/admin/sla', label: 'SLA', icon: Timer, anim: 'group-hover/item:animate-ring', show: admin },
     ],
   },

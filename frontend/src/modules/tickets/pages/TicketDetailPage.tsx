@@ -1,5 +1,5 @@
 import { Link, useParams } from 'react-router-dom'
-import { ArrowLeft, Building2 } from 'lucide-react'
+import { ArrowLeft, Building2, Mail, Plug } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -51,6 +51,12 @@ export function TicketDetailPage() {
           <span className="inline-flex items-center gap-1 text-sm text-muted-foreground">
             <Building2 className="size-3.5" aria-hidden /> {ticket.department.name}
           </span>
+          {ticket.source !== 'web' && (
+            <span className="inline-flex items-center gap-1 text-sm text-muted-foreground">
+              {ticket.source === 'email' ? <Mail className="size-3.5" aria-hidden /> : <Plug className="size-3.5" aria-hidden />}
+              {ticket.source === 'email' ? 'aberto por e-mail' : 'aberto por integração'}
+            </span>
+          )}
         </div>
         <h1 className="mt-1 text-3xl font-semibold">{ticket.title}</h1>
       </div>

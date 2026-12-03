@@ -54,6 +54,14 @@ class EventType(enum.StrEnum):
     department_changed = "department_changed"  # transferido de setor
 
 
+class Source(enum.StrEnum):
+    """Por onde o chamado chegou."""
+
+    web = "web"
+    email = "email"
+    api = "api"
+
+
 def _enum(e: type[enum.Enum], name: str) -> Enum:
     return Enum(e, name=name, native_enum=False, length=30, create_constraint=True)
 
@@ -90,6 +98,9 @@ class Ticket(TenantScoped, Base):
     requester_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
     # setor que atende o chamado (quem não é do setor não vê, salvo acesso dado pelo admin)
     department_id: Mapped[int] = mapped_column(ForeignKey("departments.id"))
+    source: Mapped[Source] = mapped_column(
+        _enum(Source, "ticket_source"), default=Source.web, server_default=Source.web.value
+    )
     assignee_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(server_default=func.now())
@@ -193,3 +204,50 @@ class TicketEvent(TenantScoped, Base):
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
 
     actor: Mapped[User] = relationship(lazy="joined")
+
+
+# ---------------------------------------------------------------- chamados por e-mail
+
+
+class InboundOutcome(enum.StrEnum):
+    created = "created"  # virou chamado novo
+    replied = "replied"  # virou resposta num chamado existente
+    ignored = "ignored"  # remetente desconhecido, loop de resposta automática etc.
+
+
+class TicketMailSettings(TenantScoped, Base):
+    """Caixa (Microsoft 365) de onde a empresa recebe chamados por e-mail."""
+
+    __tablename__ = "ticket_mail_settings"
+    __table_args__ = (UniqueConstraint("tenant_id", name="uq_ticket_mail_settings_tenant"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    mailbox: Mapped[str | None] = mapped_column(String(254))
+    enabled: Mapped[bool] = mapped_column(default=False)
+    # setor de quem escreve para a caixa geral (sem endereço de setor nos destinatários)
+    default_department_id: Mapped[int | None] = mapped_column(
+        ForeignKey("departments.id", ondelete="SET NULL")
+    )
+    last_sync_at: Mapped[datetime | None]
+    last_sync_error: Mapped[str | None] = mapped_column(String(500))
+
+
+class InboundEmail(TenantScoped, Base):
+    """Registro de cada e-mail lido: garante que nada é importado duas vezes."""
+
+    __tablename__ = "ticket_inbound_emails"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "message_id", name="uq_ticket_inbound_emails_message"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    message_id: Mapped[str] = mapped_column(String(500))
+    received_at: Mapped[datetime]
+    from_email: Mapped[str | None] = mapped_column(String(254))
+    subject: Mapped[str | None] = mapped_column(String(300))
+    outcome: Mapped[InboundOutcome] = mapped_column(_enum(InboundOutcome, "inbound_outcome"))
+    detail: Mapped[str | None] = mapped_column(String(300))
+    ticket_id: Mapped[int | None] = mapped_column(ForeignKey("tickets.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+
+    ticket: Mapped[Ticket | None] = relationship(lazy="joined")

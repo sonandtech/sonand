@@ -1,4 +1,4 @@
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
 
 class DepartmentRef(BaseModel):
@@ -15,6 +15,7 @@ class DepartmentOut(DepartmentRef):
 
 
 class DepartmentAdminOut(DepartmentOut):
+    email: str | None = None  # e-mails para este endereço viram chamados do setor
     member_ids: list[int]
     can_view_ids: list[int]  # setores cujos chamados os membros também veem
     open_tickets: int
@@ -32,6 +33,7 @@ def _clean(v: str | None) -> str | None:
 class DepartmentIn(BaseModel):
     name: str = Field(min_length=1, max_length=80)
     description: str | None = Field(None, max_length=200)
+    email: EmailStr | None = None
     member_ids: list[int] = Field(default_factory=list, max_length=500)
     can_view_ids: list[int] = Field(default_factory=list, max_length=200)
 
@@ -41,6 +43,7 @@ class DepartmentIn(BaseModel):
 class DepartmentUpdate(BaseModel):
     name: str | None = Field(None, min_length=1, max_length=80)
     description: str | None = Field(None, max_length=200)
+    email: EmailStr | None = None
     is_active: bool | None = None
     member_ids: list[int] | None = Field(None, max_length=500)
     can_view_ids: list[int] | None = Field(None, max_length=200)

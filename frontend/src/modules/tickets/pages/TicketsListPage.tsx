@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useMemo, useState } from 'react'
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
-import { CalendarDays, Inbox, Plus, Search, X } from 'lucide-react'
+import { CalendarDays, Inbox, Mail, Plus, Search, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -248,6 +248,9 @@ export function TicketsListPage() {
                   <Link to={`/tickets/${t.id}`} className="font-medium hover:underline" onClick={(e) => e.stopPropagation()}>
                     {t.title}
                   </Link>
+                  {t.source === 'email' && (
+                    <Mail className="ml-1.5 inline size-3.5 align-[-2px] text-muted-foreground" aria-label="aberto por e-mail" />
+                  )}
                   <div className="text-xs text-muted-foreground">
                     {CATEGORY_LABEL[t.category]}
                     {multiDept && ` · ${t.department.name}`}

@@ -10,7 +10,7 @@ const ticket: TicketDetail = {
   status: 'in_progress', requester: ana, assignee: carla,
   created_at: '2026-01-01T10:00:00Z', updated_at: '2026-01-01T10:00:00Z', resolved_at: null, closed_at: null,
   attachments: [], allowed_transitions: [], can_reopen: false, can_manage: false, assignable: [],
-  department: { id: 1, name: 'TI' },
+  department: { id: 1, name: 'TI' }, source: 'web',
   sla: { state: 'ok', due_at: null, target: null },
   first_response_due_at: null, resolution_due_at: null, first_response_at: null, sla_paused_at: null,
   messages: [

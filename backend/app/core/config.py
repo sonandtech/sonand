@@ -43,6 +43,9 @@ class Settings(BaseSettings):
     # Contas a Pagar: simulated (boletos de exemplo) ou live (caixa de e-mail via Graph)
     payables_integration: Literal["simulated", "live"] = "simulated"
     payables_sync_minutes: int = 15  # leitura periódica da caixa (só em live; 0 desliga)
+    # Chamados por e-mail: simulated (mensagens de exemplo) ou live (caixa via Graph)
+    ticket_mail_integration: Literal["simulated", "live"] = "simulated"
+    ticket_mail_sync_minutes: int = 5  # leitura periódica (só em live; 0 desliga)
     # Chave Fernet para segredos guardados no banco; vazio = derivada de SECRET_KEY
     data_encryption_key: str = ""
 
