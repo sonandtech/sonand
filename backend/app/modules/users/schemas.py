@@ -16,6 +16,8 @@ class UserRef(BaseModel):
 class UserOut(UserRef):
     role: Role
     is_active: bool
+    has_password: bool = False
+    microsoft: bool = False
     status: Literal["active", "invited", "inactive"]
     created_at: datetime
 
@@ -58,6 +60,11 @@ class InviteInfo(BaseModel):
 class AcceptInviteIn(BaseModel):
     name: str = Field(min_length=1, max_length=255)
     password: str = Field(min_length=1, max_length=256)
+
+
+class ChangePasswordIn(BaseModel):
+    current_password: str = Field(min_length=1, max_length=256)
+    new_password: str = Field(min_length=1, max_length=256)
 
 
 class TokenOut(BaseModel):

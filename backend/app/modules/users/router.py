@@ -17,6 +17,7 @@ from app.modules.users import service
 from app.modules.users.models import Role, User
 from app.modules.users.schemas import (
     AcceptInviteIn,
+    ChangePasswordIn,
     DevLoginIn,
     InviteInfo,
     InviteOut,
@@ -38,7 +39,9 @@ Cfg = Annotated[Settings, Depends(get_settings)]
 
 def _token(user: User, tenant: Tenant, settings: Settings) -> TokenOut:
     return TokenOut(
-        access_token=create_token(sub=user.id, aud="tenant", tid=tenant.id, settings=settings),
+        access_token=create_token(
+            sub=user.id, aud="tenant", tid=tenant.id, sv=user.session_version, settings=settings
+        ),
         user=UserOut.model_validate(user),
     )
 
@@ -111,6 +114,23 @@ async def accept_invite(
 @auth_router.get("/me", response_model=UserOut)
 async def me(user: CurrentUser):
     return user
+
+
+@auth_router.post("/password", response_model=TokenOut)
+async def change_password(
+    data: ChangePasswordIn, user: CurrentUser, tenant: CurrentTenant, db: TenantDB, settings: Cfg
+):
+    """Troca a própria senha. Devolve uma sessão nova; as demais são encerradas."""
+    user = await service.change_password(
+        db, user, current=data.current_password, new=data.new_password
+    )
+    return _token(user, tenant, settings)
+
+
+@auth_router.post("/logout-all", status_code=204)
+async def logout_all(user: CurrentUser, db: TenantDB):
+    """Encerra todas as sessões deste usuário, inclusive a atual."""
+    await service.logout_everywhere(db, user)
 
 
 @users_router.get("", response_model=list[UserOut])

@@ -1,6 +1,6 @@
 import { useState } from 'react'
-import { NavLink, Outlet, useLocation } from 'react-router-dom'
-import { BarChart3, Boxes, KeyRound, LogOut, Menu, Receipt, Ticket, Timer, Users, X } from 'lucide-react'
+import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
+import { BarChart3, Boxes, KeyRound, LogOut, Menu, Receipt, Ticket, Timer, UserCog, Users, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
@@ -124,6 +124,11 @@ export function AppLayout() {
                 <div className="text-xs font-normal text-muted-foreground">{user.email}</div>
               </DropdownMenuLabel>
               <DropdownMenuSeparator />
+              <DropdownMenuItem asChild>
+                <Link to="/conta">
+                  <UserCog /> Minha conta
+                </Link>
+              </DropdownMenuItem>
               <DropdownMenuItem onSelect={logout}>
                 <LogOut /> Sair
               </DropdownMenuItem>

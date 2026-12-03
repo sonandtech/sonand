@@ -1,0 +1,81 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    services:
+      db:
+        image: postgres:16
+        env:
+          POSTGRES_USER: sonand
+          POSTGRES_PASSWORD: sonand
+          POSTGRES_DB: sonand
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U sonand" --health-interval 5s --health-retries 10
+    env:
+      PGPASSWORD: sonand
+      # mesmo arranjo de produção: testes como papel sem BYPASSRLS, migrations como dono
+      TEST_DATABASE_URL: postgresql+asyncpg://sonand_app:sonand_app@localhost:5432/sonand_test
+      TEST_MIGRATIONS_DATABASE_URL: postgresql+asyncpg://sonand:sonand@localhost:5432/sonand_test
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Papel da aplicação e banco de testes
+        run: |
+          psql -h localhost -U sonand -d sonand -v ON_ERROR_STOP=1 \
+            -c "CREATE ROLE sonand_app LOGIN PASSWORD 'sonand_app' NOBYPASSRLS" \
+            -c "CREATE DATABASE sonand_test" \
+            -c "GRANT CONNECT ON DATABASE sonand_test TO sonand_app"
+      - name: Dependências
+        run: pip install uv && uv pip install --system -e ".[dev]"
+      - name: Lint
+        run: ruff check . && ruff format --check .
+      - name: Migrations em dia com os models
+        env:
+          MIGRATIONS_DATABASE_URL: ${{ env.TEST_MIGRATIONS_DATABASE_URL }}
+        run: alembic upgrade head && alembic check
+      - name: Testes
+        run: pytest -q
+
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build
+
+  image:
+    runs-on: ubuntu-latest
+    needs: [backend, frontend]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build da imagem de produção
+        run: docker build -t sonand:${{ github.sha }} .

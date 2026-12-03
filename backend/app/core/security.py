@@ -22,7 +22,9 @@ Audience = Literal["tenant", "platform"]
 MS_JWKS_URL = "https://login.microsoftonline.com/common/discovery/v2.0/keys"
 
 
-def create_token(*, sub: int, aud: Audience, settings: Settings, tid: int | None = None) -> str:
+def create_token(
+    *, sub: int, aud: Audience, settings: Settings, tid: int | None = None, sv: int = 0
+) -> str:
     now = datetime.now(UTC)
     payload = {
         "sub": str(sub),
@@ -33,6 +35,7 @@ def create_token(*, sub: int, aud: Audience, settings: Settings, tid: int | None
     }
     if tid is not None:
         payload["tid"] = tid
+        payload["sv"] = sv
     return jwt.encode(payload, settings.secret_key, algorithm="HS256")
 
 
@@ -98,6 +101,8 @@ async def get_current_user(
         raise unauthorized("Usuário não encontrado")
     if not user.is_active:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Usuário desativado")
+    if claims.get("sv", 0) != user.session_version:
+        raise unauthorized("Sessão encerrada. Entre novamente.")
     return user
 
 

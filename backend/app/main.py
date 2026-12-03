@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 
@@ -20,6 +20,7 @@ def create_app() -> FastAPI:
             allow_methods=["*"],
             allow_headers=["*"],
         )
+    _security_headers(app, hsts=settings.app_env == "production")
     app.include_router(tenant_router)
     app.include_router(auth_router)
     app.include_router(users_router)
@@ -33,6 +34,42 @@ def create_app() -> FastAPI:
     if settings.static_dir:
         _serve_spa(app, Path(settings.static_dir))
     return app
+
+
+# MSAL (login Microsoft) precisa falar com login.microsoftonline.com; o resto é da própria origem.
+CSP = "; ".join(
+    [
+        "default-src 'self'",
+        "script-src 'self'",
+        "style-src 'self' 'unsafe-inline'",
+        "img-src 'self' data: blob:",
+        "font-src 'self' data:",
+        "connect-src 'self' https://login.microsoftonline.com",
+        "frame-src https://login.microsoftonline.com",
+        "frame-ancestors 'none'",
+        "base-uri 'self'",
+        "form-action 'self'",
+        "object-src 'self' blob:",  # visualizar PDF anexado (blob) no navegador
+    ]
+)
+
+
+def _security_headers(app: FastAPI, *, hsts: bool) -> None:
+    @app.middleware("http")
+    async def add_headers(request: Request, call_next) -> Response:
+        response = await call_next(request)
+        h = response.headers
+        h.setdefault("X-Content-Type-Options", "nosniff")
+        h.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+        h.setdefault("X-Frame-Options", "DENY")
+        h.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+        if request.url.path.startswith("/api/"):
+            h.setdefault("Cache-Control", "no-store")  # respostas da API nunca vão para cache
+        elif response.headers.get("content-type", "").startswith("text/html"):
+            h.setdefault("Content-Security-Policy", CSP)
+        if hsts:
+            h.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+        return response
 
 
 def _serve_spa(app: FastAPI, root: Path) -> None:

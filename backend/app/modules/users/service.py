@@ -40,6 +40,8 @@ async def update_user(
     if role is not None:
         user.role = role
     if is_active is not None:
+        if user.is_active and not is_active:
+            user.revoke_sessions()
         user.is_active = is_active
     await db.commit()
     await db.refresh(user)
@@ -98,9 +100,35 @@ async def accept_invite(db: AsyncSession, raw: str, *, name: str, password: str)
     user.invite_expires_at = None
     user.failed_logins = 0
     user.locked_until = None
+    user.revoke_sessions()  # link de redefinição encerra as sessões antigas
     await db.commit()
     await db.refresh(user)
     return user
+
+
+async def change_password(db: AsyncSession, user: User, *, current: str, new: str) -> User:
+    """Troca de senha pelo próprio usuário; encerra as outras sessões."""
+    if user.password_hash is None:
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            "Sua conta entra com Microsoft; a senha é gerenciada pela sua empresa.",
+        )
+    if not verify_password(current, user.password_hash):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Senha atual incorreta")
+    if current == new:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "A nova senha deve ser diferente da atual")
+    if problem := check_password_policy(new):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, problem)
+    user.password_hash = hash_password(new)
+    user.revoke_sessions()
+    await db.commit()
+    await db.refresh(user)
+    return user
+
+
+async def logout_everywhere(db: AsyncSession, user: User) -> None:
+    user.revoke_sessions()
+    await db.commit()
 
 
 # ---------------------------------------------------------------- login

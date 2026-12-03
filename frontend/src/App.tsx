@@ -5,6 +5,7 @@ import { AppLayout } from '@/components/layout/AppLayout'
 import { useAuth } from '@/lib/auth'
 import { isStaff } from '@/lib/types'
 import { SlaSettingsPage } from '@/modules/admin/SlaSettingsPage'
+import { AccountPage } from '@/modules/auth/AccountPage'
 import { UsersPage } from '@/modules/admin/UsersPage'
 import { AcceptInvitePage } from '@/modules/auth/AcceptInvitePage'
 import { LoginPage } from '@/modules/auth/LoginPage'
@@ -51,6 +52,7 @@ export function App() {
         <Route element={<AppLayout />}>
           <Route index element={<Navigate to="/tickets" replace />} />
           <Route path="tickets" element={<TicketsListPage />} />
+          <Route path="conta" element={<AccountPage />} />
           <Route path="tickets/novo" element={<NewTicketPage />} />
           <Route path="tickets/:id" element={<TicketDetailPage />} />
           <Route

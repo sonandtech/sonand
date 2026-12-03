@@ -10,6 +10,8 @@ export interface User extends UserRef {
   role: Role
   is_active: boolean
   status: 'active' | 'invited' | 'inactive'
+  has_password: boolean
+  microsoft: boolean
   created_at: string
 }
 

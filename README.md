@@ -45,6 +45,9 @@ cd frontend && npm install && npm run dev
 
 ## Testes e lint
 
+O GitHub Actions (`.github/workflows/ci.yml`) roda em todo push e PR: ruff, `alembic check` (migrations em dia
+com os models), pytest com Postgres 16 e o papel sem BYPASSRLS, eslint, Vitest, build do frontend e da imagem Docker.
+
 ```bash
 docker compose exec api pytest          # usa o banco sonand_test (criado pelo docker/db-init)
 docker compose exec api ruff check .
@@ -58,6 +61,8 @@ cd frontend && npm test && npm run lint
   redefinição de senha em **Administração › Usuários**. Após 5 senhas erradas, o acesso fica bloqueado por 15 minutos.
 - **Microsoft:** app registration multi-tenant da Sonand, e cada empresa informa o seu Tenant ID no console.
   App roles `ti`/`admin` do token têm precedência sobre o perfil salvo. Passo a passo em [`docs/DEPLOY.md`](docs/DEPLOY.md#5-login-microsoft-opcional-por-empresa).
+- **Minha conta** (menu do usuário): troca de senha e "Sair de todos os dispositivos". Trocar ou redefinir a
+  senha e desativar o usuário encerram as sessões abertas (versão da sessão no token, `users.session_version`).
 - **Console Sonand:** operadores (`platform_users`) criados com `python -m app.platform_admin email "Nome"`.
 
 ## Regras do módulo Tickets

@@ -36,11 +36,25 @@ class User(TenantScoped, Base):
     invite_expires_at: Mapped[datetime | None]
     failed_logins: Mapped[int] = mapped_column(default=0, server_default="0")
     locked_until: Mapped[datetime | None]
+    # versão das sessões: o token carrega a versão (sv) e deixa de valer quando ela muda
+    # (troca/redefinição de senha, desativação, "sair de todos os dispositivos")
+    session_version: Mapped[int] = mapped_column(default=0, server_default="0")
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
 
     @property
     def is_staff(self) -> bool:
         return self.role in (Role.ti, Role.admin)
+
+    @property
+    def has_password(self) -> bool:
+        return self.password_hash is not None
+
+    @property
+    def microsoft(self) -> bool:
+        return self.external_id is not None
+
+    def revoke_sessions(self) -> None:
+        self.session_version = (self.session_version or 0) + 1
 
     @property
     def status(self) -> str:

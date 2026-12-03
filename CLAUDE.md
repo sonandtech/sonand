@@ -49,6 +49,8 @@ Cada módulo é isolado: models, schemas, regras de negócio (service) e rotas (
 - Chaves de storage prefixadas com `t<tenant_id>/`. Numeração de chamados por empresa (`ticket_counters`), com prefixo da empresa (`tenants.ticket_prefix`).
 - Console Sonand (`admin.<domínio>`, `/api/platform`): cria, edita e suspende empresas e gera o convite do admin. Não lê dados das empresas.
 - Todo recurso novo ganha teste de isolamento em `tests/test_isolation.py`.
+- Sessão de empresa carrega `sv` (versão da sessão do usuário); qualquer evento que deva derrubar sessões chama `user.revoke_sessions()`.
+- Produção: cabeçalhos de segurança e CSP em `main.py`; se o frontend passar a usar outro domínio externo, inclua-o na CSP.
 
 ## Perfis e permissões
 
