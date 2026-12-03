@@ -1,0 +1,21 @@
+export type Role = 'funcionario' | 'ti' | 'admin'
+
+export interface UserRef {
+  id: number
+  name: string
+  email: string
+}
+
+export interface User extends UserRef {
+  role: Role
+  is_active: boolean
+  created_at: string
+}
+
+export const ROLE_LABEL: Record<Role, string> = {
+  funcionario: 'Funcionário',
+  ti: 'TI',
+  admin: 'Administrador',
+}
+
+export const isStaff = (u: Pick<User, 'role'> | null | undefined) => u?.role === 'ti' || u?.role === 'admin'

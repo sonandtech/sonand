@@ -1,0 +1,449 @@
+"""Regras de negócio do módulo Tickets."""
+
+import os
+import re
+from dataclasses import dataclass
+from datetime import datetime, time
+from zoneinfo import ZoneInfo
+
+from fastapi import HTTPException, UploadFile, status
+from sqlalchemy import Select, func, or_, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.config import get_settings
+from app.core.db import utcnow
+from app.core.storage import Storage
+from app.modules.tickets.models import (
+    Category,
+    EventType,
+    Priority,
+    Status,
+    Ticket,
+    TicketAttachment,
+    TicketEvent,
+    TicketMessage,
+)
+from app.modules.tickets.schemas import DashboardCounts, TicketFilters
+from app.modules.users.models import Role, User
+
+LOCAL_TZ = ZoneInfo("America/Sao_Paulo")
+STATUS_ORDER = list(Status)
+
+# Fluxo: Aberto → Em andamento → Aguardando usuário → Resolvido → Fechado.
+# A TI pode pular etapas para frente; "Resolvido → Aberto" é a reabertura.
+TRANSITIONS: dict[Status, set[Status]] = {
+    Status.open: {Status.in_progress, Status.waiting_user, Status.resolved, Status.closed},
+    Status.in_progress: {Status.waiting_user, Status.resolved, Status.closed},
+    Status.waiting_user: {Status.in_progress, Status.resolved, Status.closed},
+    Status.resolved: {Status.closed, Status.open},
+    Status.closed: set(),
+}
+
+# Tipo detectado pelo conteúdo (magic bytes), não pelo que o cliente declara.
+_SIGNATURES: list[tuple[bytes, int, str]] = [
+    (b"\x89PNG\r\n\x1a\n", 0, "image/png"),
+    (b"\xff\xd8\xff", 0, "image/jpeg"),
+    (b"GIF87a", 0, "image/gif"),
+    (b"GIF89a", 0, "image/gif"),
+    (b"WEBP", 8, "image/webp"),
+    (b"%PDF-", 0, "application/pdf"),
+]
+
+
+def _bad_request(detail: str) -> HTTPException:
+    return HTTPException(status.HTTP_400_BAD_REQUEST, detail)
+
+
+def _not_found() -> HTTPException:
+    return HTTPException(status.HTTP_404_NOT_FOUND, "Chamado não encontrado")
+
+
+# ---------------------------------------------------------------- anexos
+
+
+@dataclass
+class PendingFile:
+    filename: str
+    content_type: str
+    data: bytes
+
+
+def _detect_type(data: bytes) -> str | None:
+    for sig, offset, ctype in _SIGNATURES:
+        if data[offset : offset + len(sig)] == sig:
+            if ctype == "image/webp" and not data.startswith(b"RIFF"):
+                continue
+            return ctype
+    return None
+
+
+def _clean_filename(name: str | None) -> str:
+    name = os.path.basename((name or "").replace("\\", "/")).strip()
+    name = re.sub(r"[\x00-\x1f]", "", name)
+    return (name or "arquivo")[:255]
+
+
+async def read_uploads(files: list[UploadFile] | None) -> list[PendingFile]:
+    """Valida tamanho e tipo de todos os arquivos antes de gravar qualquer coisa."""
+    limit = get_settings().max_upload_bytes
+    result: list[PendingFile] = []
+    for f in files or []:
+        if not f.filename:
+            continue
+        data = await f.read(limit + 1)
+        if len(data) > limit:
+            raise HTTPException(
+                status.HTTP_413_CONTENT_TOO_LARGE,
+                f"'{f.filename}' excede o limite de {get_settings().max_upload_mb} MB",
+            )
+        if not data:
+            raise _bad_request(f"'{f.filename}' está vazio")
+        ctype = _detect_type(data)
+        if ctype is None:
+            raise HTTPException(
+                status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+                f"'{f.filename}': apenas imagens (PNG, JPG, GIF, WEBP) e PDF são aceitos",
+            )
+        result.append(PendingFile(_clean_filename(f.filename), ctype, data))
+    return result
+
+
+async def _store_files(
+    db: AsyncSession,
+    storage: Storage,
+    files: list[PendingFile],
+    *,
+    ticket: Ticket,
+    user: User,
+    message: TicketMessage | None = None,
+) -> list[str]:
+    keys: list[str] = []
+    for pf in files:
+        key = await storage.save(pf.data, prefix=f"tickets/{ticket.id}")
+        keys.append(key)
+        db.add(
+            TicketAttachment(
+                ticket_id=ticket.id,
+                message_id=message.id if message else None,
+                uploaded_by_id=user.id,
+                filename=pf.filename,
+                content_type=pf.content_type,
+                size=len(pf.data),
+                storage_key=key,
+                internal=bool(message and message.internal),
+            )
+        )
+    return keys
+
+
+async def _cleanup(storage: Storage, keys: list[str]) -> None:
+    for key in keys:
+        await storage.delete(key)
+
+
+# ---------------------------------------------------------------- consultas
+
+
+def _visible_to(stmt: Select, user: User) -> Select:
+    if not user.is_staff:
+        stmt = stmt.where(Ticket.requester_id == user.id)
+    return stmt
+
+
+async def get_ticket_for_user(db: AsyncSession, ticket_id: int, user: User) -> Ticket:
+    ticket = await db.get(Ticket, ticket_id)
+    if ticket is None or (not user.is_staff and ticket.requester_id != user.id):
+        raise _not_found()
+    return ticket
+
+
+_NUMBER_RE = re.compile(r"^(?:son-?)?0*(\d{1,9})$", re.IGNORECASE)
+
+
+async def list_tickets(db: AsyncSession, user: User, f: TicketFilters) -> tuple[list[Ticket], int]:
+    stmt = _visible_to(select(Ticket), user)
+    if f.status:
+        stmt = stmt.where(Ticket.status.in_(f.status))
+    if f.category:
+        stmt = stmt.where(Ticket.category.in_(f.category))
+    if f.priority:
+        stmt = stmt.where(Ticket.priority.in_(f.priority))
+    if f.assignee == "none":
+        stmt = stmt.where(Ticket.assignee_id.is_(None))
+    elif f.assignee == "me":
+        stmt = stmt.where(Ticket.assignee_id == user.id)
+    elif f.assignee:
+        if not f.assignee.isdigit():
+            raise _bad_request("Filtro de responsável inválido")
+        stmt = stmt.where(Ticket.assignee_id == int(f.assignee))
+    if f.q and (q := f.q.strip()):
+        pattern = f"%{q.replace('\\', '\\\\').replace('%', r'\%').replace('_', r'\_')}%"
+        conds = [Ticket.title.ilike(pattern), Ticket.description.ilike(pattern)]
+        if m := _NUMBER_RE.match(q):
+            conds.append(Ticket.number == int(m.group(1)))
+        stmt = stmt.where(or_(*conds))
+
+    total = await db.scalar(select(func.count()).select_from(stmt.subquery())) or 0
+    stmt = (
+        stmt.order_by(Ticket.updated_at.desc(), Ticket.id.desc())
+        .offset((f.page - 1) * f.page_size)
+        .limit(f.page_size)
+    )
+    items = list((await db.scalars(stmt)).unique().all())
+    return items, total
+
+
+async def dashboard(db: AsyncSession) -> DashboardCounts:
+    rows = await db.execute(select(Ticket.status, func.count()).group_by(Ticket.status))
+    counts = {s: n for s, n in rows.all()}
+    today_start = datetime.combine(datetime.now(LOCAL_TZ).date(), time.min, LOCAL_TZ)
+    resolved_today = await db.scalar(select(func.count()).where(Ticket.resolved_at >= today_start))
+    return DashboardCounts(
+        open=counts.get(Status.open, 0),
+        in_progress=counts.get(Status.in_progress, 0),
+        waiting_user=counts.get(Status.waiting_user, 0),
+        resolved_today=resolved_today or 0,
+    )
+
+
+async def load_detail(db: AsyncSession, ticket: Ticket, user: User) -> dict:
+    msg_stmt = (
+        select(TicketMessage)
+        .where(TicketMessage.ticket_id == ticket.id)
+        .order_by(TicketMessage.created_at, TicketMessage.id)
+    )
+    att_stmt = (
+        select(TicketAttachment)
+        .where(TicketAttachment.ticket_id == ticket.id)
+        .order_by(TicketAttachment.id)
+    )
+    if not user.is_staff:
+        msg_stmt = msg_stmt.where(TicketMessage.internal.is_(False))
+        att_stmt = att_stmt.where(TicketAttachment.internal.is_(False))
+    messages = (await db.scalars(msg_stmt)).unique().all()
+    attachments = (await db.scalars(att_stmt)).all()
+    events = (
+        (
+            await db.scalars(
+                select(TicketEvent)
+                .where(TicketEvent.ticket_id == ticket.id)
+                .order_by(TicketEvent.created_at, TicketEvent.id)
+            )
+        )
+        .unique()
+        .all()
+    )
+
+    by_message: dict[int, list[TicketAttachment]] = {}
+    for a in attachments:
+        if a.message_id is not None:
+            by_message.setdefault(a.message_id, []).append(a)
+
+    return {
+        **{
+            c: getattr(ticket, c)
+            for c in (
+                "id",
+                "number",
+                "code",
+                "title",
+                "description",
+                "category",
+                "priority",
+                "status",
+                "requester",
+                "assignee",
+                "created_at",
+                "updated_at",
+                "resolved_at",
+                "closed_at",
+            )
+        },
+        "attachments": [a for a in attachments if a.message_id is None],
+        "messages": [
+            {
+                "id": m.id,
+                "author": m.author,
+                "body": m.body,
+                "internal": m.internal,
+                "created_at": m.created_at,
+                "attachments": by_message.get(m.id, []),
+            }
+            for m in messages
+        ],
+        "events": events,
+        "allowed_transitions": (
+            [s for s in STATUS_ORDER if s in TRANSITIONS[ticket.status]] if user.is_staff else []
+        ),
+        "can_reopen": can_reopen(ticket, user),
+    }
+
+
+async def get_attachment(
+    db: AsyncSession, ticket: Ticket, attachment_id: int, user: User
+) -> TicketAttachment:
+    att = await db.get(TicketAttachment, attachment_id)
+    if att is None or att.ticket_id != ticket.id or (att.internal and not user.is_staff):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Anexo não encontrado")
+    return att
+
+
+# ---------------------------------------------------------------- comandos
+
+
+def _event(ticket: Ticket, actor: User, type_: EventType, old: object, new: object) -> TicketEvent:
+    return TicketEvent(
+        ticket_id=ticket.id,
+        actor_id=actor.id,
+        type=type_,
+        from_value=None if old is None else str(old),
+        to_value=None if new is None else str(new),
+    )
+
+
+def _apply_status(db: AsyncSession, ticket: Ticket, new: Status, actor: User) -> None:
+    old = ticket.status
+    if new == old:
+        return
+    if new not in TRANSITIONS[old]:
+        raise _bad_request(f"Transição de status inválida: {old} → {new}")
+    now = utcnow()
+    ticket.status = new
+    if new == Status.resolved:
+        ticket.resolved_at = now
+    elif new == Status.closed:
+        ticket.closed_at = now
+        ticket.resolved_at = ticket.resolved_at or now
+    elif old == Status.resolved:  # reabertura
+        ticket.resolved_at = None
+    db.add(_event(ticket, actor, EventType.status_changed, old, new))
+
+
+async def create_ticket(
+    db: AsyncSession,
+    storage: Storage,
+    user: User,
+    *,
+    title: str,
+    description: str,
+    category: Category,
+    priority: Priority,
+    files: list[PendingFile],
+) -> Ticket:
+    title, description = title.strip(), description.strip()
+    if not title or not description:
+        raise _bad_request("Título e descrição são obrigatórios")
+    ticket = Ticket(
+        title=title[:200],
+        description=description,
+        category=category,
+        priority=priority,
+        status=Status.open,
+        requester_id=user.id,
+    )
+    db.add(ticket)
+    await db.flush()
+    db.add(_event(ticket, user, EventType.created, None, Status.open))
+    keys: list[str] = []
+    try:
+        keys = await _store_files(db, storage, files, ticket=ticket, user=user)
+        await db.commit()
+    except Exception:
+        await db.rollback()
+        await _cleanup(storage, keys)
+        raise
+    await db.refresh(ticket)
+    return ticket
+
+
+async def update_ticket(db: AsyncSession, ticket: Ticket, actor: User, changes: dict) -> Ticket:
+    """Aplica alterações da TI. `changes` contém só os campos enviados."""
+    if "assignee_id" in changes and changes["assignee_id"] != ticket.assignee_id:
+        new_id = changes["assignee_id"]
+        new_assignee = None
+        if new_id is not None:
+            new_assignee = await db.get(User, new_id)
+            if (
+                new_assignee is None
+                or not new_assignee.is_active
+                or new_assignee.role not in (Role.ti, Role.admin)
+            ):
+                raise _bad_request("Responsável deve ser um usuário ativo da TI")
+        old_name = ticket.assignee.name if ticket.assignee else None
+        ticket.assignee_id = new_id
+        ticket.assignee = new_assignee
+        db.add(
+            _event(
+                ticket,
+                actor,
+                EventType.assignee_changed,
+                old_name,
+                new_assignee.name if new_assignee else None,
+            )
+        )
+    if (p := changes.get("priority")) and p != ticket.priority:
+        db.add(_event(ticket, actor, EventType.priority_changed, ticket.priority, p))
+        ticket.priority = p
+    if (c := changes.get("category")) and c != ticket.category:
+        db.add(_event(ticket, actor, EventType.category_changed, ticket.category, c))
+        ticket.category = c
+    if s := changes.get("status"):
+        _apply_status(db, ticket, s, actor)
+
+    ticket.updated_at = utcnow()
+    await db.commit()
+    await db.refresh(ticket)
+    return ticket
+
+
+def can_reopen(ticket: Ticket, user: User) -> bool:
+    return ticket.status == Status.resolved and (user.is_staff or ticket.requester_id == user.id)
+
+
+async def reopen_ticket(db: AsyncSession, ticket: Ticket, actor: User) -> Ticket:
+    if not can_reopen(ticket, actor):
+        raise _bad_request("Só é possível reabrir chamados resolvidos")
+    _apply_status(db, ticket, Status.open, actor)
+    ticket.updated_at = utcnow()
+    await db.commit()
+    await db.refresh(ticket)
+    return ticket
+
+
+async def add_message(
+    db: AsyncSession,
+    storage: Storage,
+    ticket: Ticket,
+    author: User,
+    *,
+    body: str,
+    internal: bool,
+    files: list[PendingFile],
+) -> TicketMessage:
+    body = body.strip()
+    if not body and not files:
+        raise _bad_request("A mensagem não pode estar vazia")
+    if internal and not author.is_staff:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Sem permissão para nota interna")
+    if ticket.status == Status.closed:
+        raise _bad_request("Chamado fechado não aceita novas mensagens")
+
+    message = TicketMessage(ticket_id=ticket.id, author_id=author.id, body=body, internal=internal)
+    db.add(message)
+    await db.flush()
+
+    # Resposta do solicitante a um chamado "Aguardando usuário" o devolve para a TI.
+    if not internal and author.id == ticket.requester_id and ticket.status == Status.waiting_user:
+        _apply_status(db, ticket, Status.in_progress, author)
+
+    ticket.updated_at = utcnow()
+    keys: list[str] = []
+    try:
+        keys = await _store_files(db, storage, files, ticket=ticket, user=author, message=message)
+        await db.commit()
+    except Exception:
+        await db.rollback()
+        await _cleanup(storage, keys)
+        raise
+    await db.refresh(message)
+    return message

@@ -1,0 +1,147 @@
+from typing import Annotated
+from urllib.parse import quote
+
+from fastapi import APIRouter, Depends, File, Form, Query, UploadFile
+from fastapi.responses import StreamingResponse
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.db import get_db
+from app.core.security import CurrentUser, StaffUser
+from app.core.storage import Storage, get_storage
+from app.modules.tickets import service
+from app.modules.tickets.models import Category, Priority, Status
+from app.modules.tickets.schemas import (
+    DashboardCounts,
+    MessageOut,
+    TicketDetail,
+    TicketFilters,
+    TicketPage,
+    TicketSummary,
+    TicketUpdate,
+)
+
+router = APIRouter(prefix="/api/tickets", tags=["tickets"])
+
+DB = Annotated[AsyncSession, Depends(get_db)]
+Store = Annotated[Storage, Depends(get_storage)]
+
+
+@router.get("", response_model=TicketPage)
+async def list_tickets(
+    db: DB,
+    user: CurrentUser,
+    status: Annotated[list[Status] | None, Query()] = None,
+    category: Annotated[list[Category] | None, Query()] = None,
+    priority: Annotated[list[Priority] | None, Query()] = None,
+    assignee: str | None = None,
+    q: str | None = None,
+    page: Annotated[int, Query(ge=1)] = 1,
+    page_size: Annotated[int, Query(ge=1, le=100)] = 20,
+):
+    filters = TicketFilters(
+        status=status or [],
+        category=category or [],
+        priority=priority or [],
+        assignee=assignee,
+        q=q,
+        page=page,
+        page_size=page_size,
+    )
+    items, total = await service.list_tickets(db, user, filters)
+    return TicketPage(
+        items=[TicketSummary.model_validate(t) for t in items],
+        total=total,
+        page=page,
+        page_size=page_size,
+    )
+
+
+@router.get("/dashboard", response_model=DashboardCounts)
+async def dashboard(db: DB, _: StaffUser):
+    return await service.dashboard(db)
+
+
+@router.post("", response_model=TicketDetail, status_code=201)
+async def create_ticket(
+    db: DB,
+    storage: Store,
+    user: CurrentUser,
+    title: Annotated[str, Form(min_length=1, max_length=200)],
+    description: Annotated[str, Form(min_length=1)],
+    category: Annotated[Category, Form()],
+    priority: Annotated[Priority, Form()] = Priority.medium,
+    files: Annotated[list[UploadFile] | None, File()] = None,
+):
+    pending = await service.read_uploads(files)
+    ticket = await service.create_ticket(
+        db,
+        storage,
+        user,
+        title=title,
+        description=description,
+        category=category,
+        priority=priority,
+        files=pending,
+    )
+    return await service.load_detail(db, ticket, user)
+
+
+@router.get("/{ticket_id}", response_model=TicketDetail)
+async def get_ticket(ticket_id: int, db: DB, user: CurrentUser):
+    ticket = await service.get_ticket_for_user(db, ticket_id, user)
+    return await service.load_detail(db, ticket, user)
+
+
+@router.patch("/{ticket_id}", response_model=TicketDetail)
+async def update_ticket(ticket_id: int, data: TicketUpdate, db: DB, user: StaffUser):
+    ticket = await service.get_ticket_for_user(db, ticket_id, user)
+    ticket = await service.update_ticket(db, ticket, user, data.model_dump(exclude_unset=True))
+    return await service.load_detail(db, ticket, user)
+
+
+@router.post("/{ticket_id}/reopen", response_model=TicketDetail)
+async def reopen_ticket(ticket_id: int, db: DB, user: CurrentUser):
+    ticket = await service.get_ticket_for_user(db, ticket_id, user)
+    ticket = await service.reopen_ticket(db, ticket, user)
+    return await service.load_detail(db, ticket, user)
+
+
+@router.post("/{ticket_id}/messages", response_model=MessageOut, status_code=201)
+async def add_message(
+    ticket_id: int,
+    db: DB,
+    storage: Store,
+    user: CurrentUser,
+    body: Annotated[str, Form()] = "",
+    internal: Annotated[bool, Form()] = False,
+    files: Annotated[list[UploadFile] | None, File()] = None,
+):
+    ticket = await service.get_ticket_for_user(db, ticket_id, user)
+    pending = await service.read_uploads(files)
+    message = await service.add_message(
+        db, storage, ticket, user, body=body, internal=internal, files=pending
+    )
+    detail = await service.load_detail(db, ticket, user)
+    return next(m for m in detail["messages"] if m["id"] == message.id)
+
+
+@router.get("/{ticket_id}/attachments/{attachment_id}")
+async def download_attachment(
+    ticket_id: int, attachment_id: int, db: DB, storage: Store, user: CurrentUser
+):
+    ticket = await service.get_ticket_for_user(db, ticket_id, user)
+    att = await service.get_attachment(db, ticket, attachment_id, user)
+    disposition = (
+        "inline"
+        if att.content_type.startswith("image/") or att.content_type == ("application/pdf")
+        else "attachment"
+    )
+    return StreamingResponse(
+        storage.open(att.storage_key),
+        media_type=att.content_type,
+        headers={
+            "Content-Disposition": f"{disposition}; filename*=UTF-8''{quote(att.filename)}",
+            "Content-Length": str(att.size),
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
