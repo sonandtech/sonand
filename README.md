@@ -32,7 +32,7 @@ lista os usuários para entrar com um clique. API: http://localhost:8000/docs.
 ```bash
 # backend (Python 3.12 + Postgres 16 rodando)
 cd backend
-uv venv && uv pip install -e ".[dev]"
+uv venv && uv pip install -r pyproject.toml --extra dev
 # papel da API (sem BYPASSRLS): veja docker/db-init/00-app-role.sh
 export DATABASE_URL=postgresql+asyncpg://sonand_app:sonand_app@localhost:5432/sonand UPLOAD_DIR=./data/uploads
 export MIGRATIONS_DATABASE_URL=postgresql+asyncpg://sonand:sonand@localhost:5432/sonand

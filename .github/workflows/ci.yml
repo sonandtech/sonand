@@ -45,7 +45,7 @@ jobs:
             -c "CREATE DATABASE sonand_test" \
             -c "GRANT CONNECT ON DATABASE sonand_test TO sonand_app"
       - name: Dependências
-        run: pip install uv && uv pip install --system -e ".[dev]"
+        run: pip install uv && uv pip install --system -r pyproject.toml --extra dev
       - name: Lint
         run: ruff check . && ruff format --check .
       - name: Migrations em dia com os models
