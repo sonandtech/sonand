@@ -47,6 +47,7 @@ async def list_tickets(
     status: Annotated[list[Status] | None, Query()] = None,
     category: Annotated[list[Category] | None, Query()] = None,
     priority: Annotated[list[Priority] | None, Query()] = None,
+    department: Annotated[list[int] | None, Query()] = None,
     assignee: str | None = None,
     q: str | None = None,
     sla: Literal["breached", "due_soon"] | None = None,
@@ -60,6 +61,7 @@ async def list_tickets(
         status=status or [],
         category=category or [],
         priority=priority or [],
+        department=department or [],
         assignee=assignee,
         q=q,
         sla=sla,
@@ -79,8 +81,8 @@ async def list_tickets(
 
 
 @router.get("/dashboard", response_model=DashboardCounts)
-async def dashboard(db: DB, _: StaffUser):
-    return await service.dashboard(db)
+async def dashboard(db: DB, user: StaffUser):
+    return await service.dashboard(db, user)
 
 
 @router.get("/stats", response_model=TicketStats)
@@ -131,6 +133,7 @@ async def create_ticket(
     description: Annotated[str, Form(min_length=1)],
     category: Annotated[Category, Form()],
     priority: Annotated[Priority, Form()] = Priority.medium,
+    department_id: Annotated[int | None, Form()] = None,
     files: Annotated[list[UploadFile] | None, File()] = None,
 ):
     pending = await service.read_uploads(files)
@@ -143,6 +146,7 @@ async def create_ticket(
         category=category,
         priority=priority,
         files=pending,
+        department_id=department_id,
     )
     await notify.created(ticket)
     return await service.load_detail(db, ticket, user)
@@ -159,9 +163,15 @@ async def update_ticket(
     ticket_id: int, data: TicketUpdate, db: DB, user: StaffUser, notify: Notify
 ):
     ticket = await service.get_ticket_for_user(db, ticket_id, user)
-    old_status, old_assignee = ticket.status, ticket.assignee_id
+    old_status, old_assignee, old_dep = ticket.status, ticket.assignee_id, ticket.department_id
     ticket = await service.update_ticket(db, ticket, user, data.model_dump(exclude_unset=True))
-    await notify.updated(ticket, user, old_status=old_status, old_assignee_id=old_assignee)
+    await notify.updated(
+        ticket,
+        user,
+        old_status=old_status,
+        old_assignee_id=old_assignee,
+        old_department_id=old_dep,
+    )
     return await service.load_detail(db, ticket, user)
 
 

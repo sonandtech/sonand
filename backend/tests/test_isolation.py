@@ -60,6 +60,34 @@ async def test_dashboards_are_isolated(acme, globex):
     assert (await g.get("/api/tickets/stats", params={"days": 7})).json()["opened"] == 0
 
 
+async def test_departments_are_isolated(acme, globex):
+    a, g = await _pair(acme, globex)
+    r = await a.post("/api/departments", json={"name": "Financeiro Acme"})
+    dep = r.json()["id"]
+    names = [d["name"] for d in (await g.get("/api/departments/admin")).json()]
+    assert names == ["TI"]  # só o setor padrão da própria Globex
+    r = await g.patch(f"/api/departments/{dep}", json={"name": "x"})
+    assert r.status_code == 404
+    # não dá para mandar chamado, dar acesso ou transferir para setor de outra empresa
+    r = await g.post(
+        "/api/tickets",
+        data={
+            "title": "x",
+            "description": "y",
+            "category": "other",
+            "priority": "low",
+            "department_id": str(dep),
+        },
+    )
+    assert r.status_code == 400
+    g_ti = (await g.get("/api/departments")).json()[0]["id"]
+    r = await g.patch(f"/api/departments/{g_ti}", json={"can_view_ids": [dep]})
+    assert r.status_code == 400
+    tg = await g.new_ticket()
+    r = await g.patch(f"/api/tickets/{tg['id']}", json={"department_id": dep})
+    assert r.status_code == 400
+
+
 async def test_token_is_bound_to_its_company(acme, globex):
     a, _ = await _pair(acme, globex)
     token = create_token(sub=a.user.id, aud="tenant", tid=acme.id, settings=get_settings())

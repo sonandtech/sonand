@@ -15,6 +15,7 @@ from app.core.config import get_settings
 from app.core.db import TENANT_KEY, SessionLocal, use_tenant
 from app.core.passwords import hash_password
 from app.modules.acessos.models import AccessResource, ResourceKind
+from app.modules.departments.models import Department, DepartmentMember
 from app.modules.estoque.models import InventoryItem, InventoryMovement, ItemCategory, MovementKind
 from app.modules.platform.models import PlatformUser, Tenant, TenantStatus
 from app.modules.tickets.service import provision_tenant
@@ -115,7 +116,13 @@ async def main() -> None:
                 email = f"{local}@{slug}.example.com"
                 user = await db.scalar(select(User).where(User.email == email))
                 if user is None:
-                    db.add(User(name=uname, email=email, role=role, password_hash=pw))
+                    user = User(name=uname, email=email, role=role, password_hash=pw)
+                    db.add(user)
+                    if role == Role.ti:  # equipe nova começa no setor padrão (TI)
+                        await db.flush()
+                        first = await db.scalar(select(Department.id).order_by(Department.id))
+                        if first is not None:
+                            db.add(DepartmentMember(department_id=first, user_id=user.id))
                 elif not user.password_hash:
                     user.password_hash = pw
             await db.flush()

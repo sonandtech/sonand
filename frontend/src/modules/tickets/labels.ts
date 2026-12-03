@@ -65,6 +65,8 @@ export function describeEvent(type: EventType, from: string | null, to: string |
       return `alterou a prioridade de ${PRIORITY_LABEL[from as Priority] ?? from} para ${PRIORITY_LABEL[to as Priority] ?? to}`
     case 'category_changed':
       return `alterou a categoria para ${CATEGORY_LABEL[to as Category] ?? to}`
+    case 'department_changed':
+      return `transferiu do setor ${from} para ${to}`
   }
 }
 

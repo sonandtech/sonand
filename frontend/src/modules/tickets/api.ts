@@ -66,14 +66,18 @@ export interface NewTicket {
   description: string
   category: Category
   priority: Priority
+  department_id?: number
   files: File[]
 }
 
 export function useCreateTicket() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: ({ files, ...fields }: NewTicket) =>
-      api<TicketDetail>('/tickets', { method: 'POST', body: toForm({ ...fields }, files) }),
+    mutationFn: ({ files, department_id, ...fields }: NewTicket) =>
+      api<TicketDetail>('/tickets', {
+        method: 'POST',
+        body: toForm(department_id ? { ...fields, department_id: String(department_id) } : { ...fields }, files),
+      }),
     onSuccess: (t) => {
       qc.setQueryData(ticketKeys.detail(t.id), t)
       qc.invalidateQueries({ queryKey: ticketKeys.all })

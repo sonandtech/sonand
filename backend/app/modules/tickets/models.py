@@ -18,6 +18,7 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.db import Base, TenantScoped
+from app.modules.departments.models import Department
 from app.modules.platform.models import Tenant
 from app.modules.users.models import User
 
@@ -50,6 +51,7 @@ class EventType(enum.StrEnum):
     assignee_changed = "assignee_changed"
     priority_changed = "priority_changed"
     category_changed = "category_changed"
+    department_changed = "department_changed"  # transferido de setor
 
 
 def _enum(e: type[enum.Enum], name: str) -> Enum:
@@ -75,6 +77,7 @@ class Ticket(TenantScoped, Base):
         Index("ix_tickets_created_at", "created_at"),
         Index("ix_tickets_resolved_at", "resolved_at"),
         Index("ix_tickets_first_response_at", "first_response_at"),
+        Index("ix_tickets_department_id", "department_id"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -85,6 +88,8 @@ class Ticket(TenantScoped, Base):
     priority: Mapped[Priority] = mapped_column(_enum(Priority, "ticket_priority"))
     status: Mapped[Status] = mapped_column(_enum(Status, "ticket_status"), default=Status.open)
     requester_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    # setor que atende o chamado (quem não é do setor não vê, salvo acesso dado pelo admin)
+    department_id: Mapped[int] = mapped_column(ForeignKey("departments.id"))
     assignee_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(server_default=func.now())
@@ -107,6 +112,7 @@ class Ticket(TenantScoped, Base):
 
     requester: Mapped[User] = relationship(foreign_keys=[requester_id], lazy="joined")
     assignee: Mapped[User | None] = relationship(foreign_keys=[assignee_id], lazy="joined")
+    department: Mapped[Department] = relationship(lazy="joined")
     tenant: Mapped[Tenant] = relationship(lazy="joined")
 
     @property

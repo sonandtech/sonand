@@ -7,6 +7,7 @@ import { isStaff } from '@/lib/types'
 import { SlaSettingsPage } from '@/modules/admin/SlaSettingsPage'
 import { AccountPage } from '@/modules/auth/AccountPage'
 import { UsersPage } from '@/modules/admin/UsersPage'
+import { SetoresPage } from '@/modules/setores/SetoresPage'
 import { AcceptInvitePage } from '@/modules/auth/AcceptInvitePage'
 import { LoginPage } from '@/modules/auth/LoginPage'
 import { NoTenantScreen, SuspendedScreen } from '@/modules/auth/StatusScreens'
@@ -107,6 +108,14 @@ export function App() {
             element={
               <AdminOnly>
                 <UsersPage />
+              </AdminOnly>
+            }
+          />
+          <Route
+            path="admin/setores"
+            element={
+              <AdminOnly>
+                <SetoresPage />
               </AdminOnly>
             }
           />

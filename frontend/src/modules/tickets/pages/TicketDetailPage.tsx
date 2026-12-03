@@ -1,11 +1,10 @@
 import { Link, useParams } from 'react-router-dom'
-import { ArrowLeft } from 'lucide-react'
+import { ArrowLeft, Building2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useCurrentUser } from '@/lib/auth'
 import { formatDateTime } from '@/lib/format'
-import { isStaff } from '@/lib/types'
 import { useTicket } from '../api'
 import { AttachmentList } from '../components/attachments'
 import { StatusBadge } from '../components/badges'
@@ -17,7 +16,6 @@ import { CATEGORY_LABEL } from '../labels'
 export function TicketDetailPage() {
   const { id } = useParams()
   const user = useCurrentUser()
-  const staff = isStaff(user)
   const { data: ticket, isLoading, isError, error } = useTicket(Number(id))
 
   if (isLoading) {
@@ -50,6 +48,9 @@ export function TicketDetailPage() {
         <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
           <span className="font-mono text-sm text-muted-foreground">{ticket.code}</span>
           <StatusBadge status={ticket.status} />
+          <span className="inline-flex items-center gap-1 text-sm text-muted-foreground">
+            <Building2 className="size-3.5" aria-hidden /> {ticket.department.name}
+          </span>
         </div>
         <h1 className="mt-1 text-3xl font-semibold">{ticket.title}</h1>
       </div>
@@ -78,7 +79,7 @@ export function TicketDetailPage() {
             {ticket.status === 'closed' ? (
               <p className="rounded-lg border border-dashed p-4 text-center text-sm text-muted-foreground">
                 Este chamado está fechado.{' '}
-                {!staff && (
+                {!ticket.can_manage && (
                   <>
                     Precisa de algo mais?{' '}
                     <Link to="/tickets/novo" className="text-primary underline-offset-4 hover:underline">
@@ -91,7 +92,7 @@ export function TicketDetailPage() {
             ) : (
               <ReplyBox
                 ticketId={ticket.id}
-                canInternal={staff}
+                canInternal={ticket.can_manage}
                 hint={ticket.status === 'waiting_user' ? 'A TI está aguardando sua resposta.' : undefined}
               />
             )}
@@ -99,7 +100,7 @@ export function TicketDetailPage() {
         </div>
 
         <aside>
-          <TicketSidebar ticket={ticket} user={user} staff={staff} />
+          <TicketSidebar ticket={ticket} user={user} />
         </aside>
       </div>
     </div>

@@ -26,6 +26,7 @@ sonand/
         acessos/     # recursos, concessões, adaptadores Control iD / Graph (providers.py)
         contas/      # contas a pagar, leitura da caixa (mailbox.py), boleto.py, extraction.py
         dashboards/  # painéis por pessoa (widgets em JSON)
+        departments/ # setores: quem vê e atende os chamados de cada setor
         notifications/  # e-mails automáticos (templates + TicketNotifier)
       main.py
     alembic/
@@ -57,7 +58,7 @@ Cada módulo é isolado: models, schemas, regras de negócio (service) e rotas (
 ## Perfis e permissões
 
 - **funcionario:** abre chamados, vê e responde apenas os próprios.
-- **ti:** vê todos os chamados, muda status, atribui responsável, responde e escreve notas internas.
+- **ti** ("Equipe" na interface): vê e atende os chamados **dos setores dela** (e dos setores que o admin liberou): muda status, atribui, transfere, notas internas. Fora disso, só os que ela mesma abriu, como solicitante.
 - **admin:** tudo do perfil ti + gerencia usuários (convites) e configurações **da sua empresa**.
 - **operador Sonand** (`platform_users`): só o console, sem acesso aos dados das empresas.
 
@@ -81,6 +82,13 @@ Campos do chamado: número sequencial legível por empresa (ex. SON-0001, prefix
 - Relógio de resolução **pausa** em "Aguardando usuário" e "Resolvido"; ao sair da pausa o prazo é estendido. 1ª resposta = primeira mensagem pública de ti/admin (nota interna não conta; resolver sem responder conta).
 - "Vence em breve" = faltam até 25% da meta, limitado a 2h. Regras em `modules/tickets/sla.py` (lógica pura, testada sem banco).
 - Métricas por operador (`/api/tickets/metrics`): 1ª resposta → quem respondeu; resolução → quem resolveu; reabertos/fila/estourados → responsável atual. Admin vê todos; ti vê só a si + total da equipe.
+
+### Setores
+- `departments` + `department_members` (pessoas ti) + `department_access` (setor A vê os chamados do setor B; mão única, admin define). Todas com RLS.
+- Todo chamado tem `department_id`. Ao abrir: setor escolhido; com um só setor ativo, ele é automático. Empresa nova nasce com o setor "TI" (`ensure_default` em `provision_tenant`).
+- Regra única em `departments/service.py`: `scope_for(db, user)` → `Scope.sees(ticket)` (ver) / `Scope.handles(ticket)` (gerenciar). Admin = todos; funcionário = só os próprios. Lista, detalhe, anexos internos, contadores, estatísticas e métricas passam por ela.
+- Responsável só entre quem atende o setor (`handlers`); transferir (`PATCH department_id`) gera evento `department_changed`, avisa a equipe nova e tira o responsável que não atende o setor novo.
+- E-mail de chamado novo vai para membros do setor + admins. Estoque, Acessos e Contas continuam valendo para toda a equipe (não são por setor).
 
 ## Módulo 2 — Estoque
 

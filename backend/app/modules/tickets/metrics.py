@@ -16,6 +16,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import utcnow
+from app.modules.departments.service import scope_for
 from app.modules.tickets import sla
 from app.modules.tickets.models import EventType, Status, Ticket, TicketEvent
 from app.modules.tickets.schemas import MetricsOut, OperatorMetrics
@@ -81,6 +82,9 @@ async def operator_metrics(
         raise HTTPException(400, "Período inválido (máximo de 1 ano)")
     start, end = _range(date_from, date_to)
     acc: dict[int | None, _Acc] = defaultdict(_Acc)
+    # TI só conta chamados dos setores que atende; admin vê a empresa toda
+    scope = await scope_for(db, viewer)
+    mine = () if scope.departments is None else (Ticket.department_id.in_(scope.departments),)
 
     # primeiras respostas no período
     fr = await db.execute(
@@ -91,7 +95,7 @@ async def operator_metrics(
             func.count().filter(Ticket.first_response_at <= Ticket.first_response_due_at),
             func.count(Ticket.first_response_due_at),
         )
-        .where(Ticket.first_response_at >= start, Ticket.first_response_at < end)
+        .where(Ticket.first_response_at >= start, Ticket.first_response_at < end, *mine)
         .group_by(Ticket.first_response_by_id)
     )
     for uid, n, minutes, met, tracked in fr.all():
@@ -108,7 +112,7 @@ async def operator_metrics(
             func.count().filter(Ticket.resolved_at <= Ticket.resolution_due_at),
             func.count(Ticket.resolution_due_at),
         )
-        .where(Ticket.resolved_at >= start, Ticket.resolved_at < end)
+        .where(Ticket.resolved_at >= start, Ticket.resolved_at < end, *mine)
         .group_by(Ticket.resolved_by_id)
     )
     for uid, n, minutes, minutes_n, met, tracked in res.all():
@@ -126,6 +130,7 @@ async def operator_metrics(
             TicketEvent.to_value == Status.open.value,
             TicketEvent.created_at >= start,
             TicketEvent.created_at < end,
+            *mine,
         )
         .group_by(Ticket.assignee_id)
     )
@@ -135,14 +140,14 @@ async def operator_metrics(
     # situação atual da fila (independe do período)
     queue = await db.execute(
         select(Ticket.assignee_id, func.count())
-        .where(Ticket.status.in_(OPEN_STATUSES))
+        .where(Ticket.status.in_(OPEN_STATUSES), *mine)
         .group_by(Ticket.assignee_id)
     )
     for uid, n in queue.all():
         acc[uid].open_assigned = n
     breached = await db.execute(
         select(Ticket.assignee_id, func.count())
-        .where(sla_breached_clause(utcnow()))
+        .where(sla_breached_clause(utcnow()), *mine)
         .group_by(Ticket.assignee_id)
     )
     for uid, n in breached.all():

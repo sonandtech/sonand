@@ -15,6 +15,8 @@ import { api } from '@/lib/api'
 import { useCurrentUser } from '@/lib/auth'
 import { formatDateTime } from '@/lib/format'
 import { ROLE_LABEL, type Invite, type Role, type User } from '@/lib/types'
+import { Link } from 'react-router-dom'
+import { useDepartmentsAdmin } from '@/modules/setores/api'
 
 const STATUS: Record<User['status'], { label: string; className: string }> = {
   active: { label: 'Ativo', className: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
@@ -157,6 +159,8 @@ export function UsersPage() {
   const { data: seats } = useQuery({ queryKey: ['users', 'seats'], queryFn: () => api<Seats>('/users/seats') })
   const noSeats = seats?.available === 0
   const { data: users, isLoading } = useQuery({ queryKey: ['users', 'all'], queryFn: () => api<User[]>('/users') })
+  const { data: deps } = useDepartmentsAdmin()
+  const depsOf = (id: number) => (deps ?? []).filter((d) => d.member_ids.includes(id))
   const update = useMutation({
     mutationFn: ({ id, ...data }: { id: number; role?: Role; is_active?: boolean }) =>
       api<User>(`/users/${id}`, { method: 'PATCH', json: data }),
@@ -204,6 +208,7 @@ export function UsersPage() {
               <TableHead>Nome</TableHead>
               <TableHead>Situação</TableHead>
               <TableHead>Perfil</TableHead>
+              <TableHead className="hidden lg:table-cell">Setores</TableHead>
               <TableHead>Ativo</TableHead>
               <TableHead className="hidden md:table-cell">Cadastrado em</TableHead>
               <TableHead className="text-right">Acesso</TableHead>
@@ -212,7 +217,7 @@ export function UsersPage() {
           <TableBody>
             {isLoading && (
               <TableRow>
-                <TableCell colSpan={6}>
+                <TableCell colSpan={7}>
                   <Skeleton className="h-5 w-full" />
                 </TableCell>
               </TableRow>
@@ -248,6 +253,25 @@ export function UsersPage() {
                         ))}
                       </SelectContent>
                     </Select>
+                  </TableCell>
+                  <TableCell className="hidden lg:table-cell">
+                    {u.role === 'admin' ? (
+                      <span className="text-xs text-muted-foreground">Todos</span>
+                    ) : u.role === 'ti' ? (
+                      <Link to="/admin/setores" className="flex flex-wrap gap-1" title="Editar em Setores">
+                        {depsOf(u.id).length ? (
+                          depsOf(u.id).map((d) => (
+                            <Badge key={d.id} variant="secondary">
+                              {d.name}
+                            </Badge>
+                          ))
+                        ) : (
+                          <span className="text-xs text-amber-700">Sem setor</span>
+                        )}
+                      </Link>
+                    ) : (
+                      <span className="text-xs text-muted-foreground">—</span>
+                    )}
                   </TableCell>
                   <TableCell>
                     <Switch

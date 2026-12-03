@@ -47,7 +47,7 @@ os.environ["UPLOAD_DIR"] = tempfile.mkdtemp(prefix="sonand-uploads-")
 
 import pytest  # noqa: E402
 from httpx import ASGITransport, AsyncClient  # noqa: E402
-from sqlalchemy import text  # noqa: E402
+from sqlalchemy import select, text  # noqa: E402
 from sqlalchemy.ext.asyncio import create_async_engine  # noqa: E402
 
 from app.core.config import get_settings  # noqa: E402
@@ -55,6 +55,7 @@ from app.core.db import TENANT_KEY, SessionLocal  # noqa: E402
 from app.core.passwords import hash_password  # noqa: E402
 from app.core.security import create_token  # noqa: E402
 from app.main import app  # noqa: E402
+from app.modules.departments.models import Department, DepartmentMember  # noqa: E402
 from app.modules.platform import service as platform_service  # noqa: E402
 from app.modules.platform.models import PlatformUser, Tenant  # noqa: E402
 from app.modules.platform.schemas import TenantCreate  # noqa: E402
@@ -65,7 +66,8 @@ BACKEND = Path(__file__).resolve().parent.parent
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 64
 PDF = b"%PDF-1.4\n" + b"0" * 64
 TABLES = (
-    "dashboards, bills, payables_settings, access_grants, access_resources, "
+    "department_access, department_members, departments, dashboards, bills, payables_settings, "
+    "access_grants, access_resources, "
     "inventory_movements, inventory_items, "
     "ticket_attachments, ticket_messages, ticket_events, tickets, ticket_counters, "
     "sla_policies, sla_settings, users, tenants, platform_users"
@@ -166,6 +168,12 @@ async def make_user(
             password_hash=hash_password(password) if password else None,
         )
         db.add(user)
+        await db.flush()
+        if role == Role.ti:
+            # equipe entra no setor padrão (TI), como na migration de setores
+            first = await db.scalar(select(Department.id).order_by(Department.id).limit(1))
+            if first is not None:
+                db.add(DepartmentMember(department_id=first, user_id=user.id))
         await db.commit()
         await db.refresh(user)
         return user

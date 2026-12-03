@@ -1,9 +1,16 @@
 import type { UserRef } from '@/lib/types'
+import type { DepartmentRef } from '@/modules/setores/types'
 
 export type Category = 'equipment_request' | 'technical_issue' | 'system_access' | 'physical_access' | 'other'
 export type Priority = 'low' | 'medium' | 'high'
 export type Status = 'open' | 'in_progress' | 'waiting_user' | 'resolved' | 'closed'
-export type EventType = 'created' | 'status_changed' | 'assignee_changed' | 'priority_changed' | 'category_changed'
+export type EventType =
+  | 'created'
+  | 'status_changed'
+  | 'assignee_changed'
+  | 'priority_changed'
+  | 'category_changed'
+  | 'department_changed'
 
 export type SlaState = 'none' | 'ok' | 'due_soon' | 'breached' | 'paused' | 'met'
 
@@ -23,6 +30,7 @@ export interface TicketSummary {
   status: Status
   requester: UserRef
   assignee: UserRef | null
+  department: DepartmentRef
   created_at: string
   updated_at: string
   resolved_at: string | null
@@ -65,6 +73,10 @@ export interface TicketDetail extends TicketSummary {
   events: TicketEvent[]
   allowed_transitions: Status[]
   can_reopen: boolean
+  /** Equipe que atende o setor do chamado: notas internas, status, responsável, transferência. */
+  can_manage: boolean
+  /** Quem pode ser responsável (vazio quando não pode gerenciar). */
+  assignable: UserRef[]
   first_response_due_at: string | null
   resolution_due_at: string | null
   first_response_at: string | null
@@ -91,6 +103,7 @@ export interface TicketFilters {
   status?: Status[]
   category?: Category[]
   priority?: Priority[]
+  department?: number[]
   assignee?: string
   q?: string
   sla?: 'breached' | 'due_soon'
@@ -104,6 +117,7 @@ export interface TicketFilters {
 export interface TicketUpdate {
   status?: Status
   assignee_id?: number | null
+  department_id?: number
   priority?: Priority
   category?: Category
 }

@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { Loader2, RotateCcw } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
@@ -6,7 +7,8 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { formatDateTime } from '@/lib/format'
 import type { User } from '@/lib/types'
-import { useReopenTicket, useStaffUsers, useUpdateTicket } from '../api'
+import { useDepartments } from '@/modules/setores/api'
+import { useReopenTicket, useUpdateTicket } from '../api'
 import { CATEGORIES, CATEGORY_LABEL, PRIORITIES, PRIORITY_LABEL, STATUS_ACTION } from '../labels'
 import type { Category, Priority, TicketDetail, TicketUpdate } from '../types'
 import { PriorityLabel } from './badges'
@@ -16,15 +18,35 @@ import { TicketInventoryCard } from '@/modules/estoque/TicketInventoryCard'
 
 const NONE = '__none__'
 
-export function TicketSidebar({ ticket, user, staff }: { ticket: TicketDetail; user: User; staff: boolean }) {
+export function TicketSidebar({ ticket, user }: { ticket: TicketDetail; user: User }) {
+  const navigate = useNavigate()
   const update = useUpdateTicket(ticket.id)
   const reopen = useReopenTicket(ticket.id)
-  const { data: staffUsers } = useStaffUsers(staff)
+  // quem atende o setor do chamado gerencia; fora dele, a pessoa é só solicitante
+  const staff = ticket.can_manage
+  const { data: departments } = useDepartments()
 
   const change = (data: TicketUpdate, msg: string) =>
     update.mutate(data, { onSuccess: () => toast.success(msg), onError: (e) => toast.error(e.message) })
 
-  const assignees = staffUsers ?? []
+  const transfer = (departmentId: number) => {
+    const name = departments?.find((d) => d.id === departmentId)?.name
+    update.mutate(
+      { department_id: departmentId },
+      {
+        onSuccess: (t) => {
+          toast.success(`Chamado transferido para ${name ?? 'outro setor'}`)
+          // sem acesso ao setor novo: o chamado sai da sua visão
+          if (!t.can_manage && t.requester.id !== user.id) navigate('/tickets')
+        },
+        onError: (e) => toast.error(e.message),
+      },
+    )
+  }
+
+  const assignees = ticket.assignable
+  const canTransfer = staff && ticket.status !== 'closed' && (departments?.length ?? 0) > 1
+  const departmentMissing = !departments?.some((d) => d.id === ticket.department.id)
   const assigneeMissing = ticket.assignee && !assignees.some((u) => u.id === ticket.assignee!.id)
 
   return (
@@ -92,6 +114,25 @@ export function TicketSidebar({ ticket, user, staff }: { ticket: TicketDetail; u
         </CardHeader>
         <CardContent>
           <dl className="space-y-3 text-sm">
+            <Field label="Setor">
+              {canTransfer ? (
+                <Select value={String(ticket.department.id)} onValueChange={(v) => transfer(Number(v))} disabled={update.isPending}>
+                  <SelectTrigger aria-label="Setor">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {departmentMissing && <SelectItem value={String(ticket.department.id)}>{ticket.department.name}</SelectItem>}
+                    {departments!.map((d) => (
+                      <SelectItem key={d.id} value={String(d.id)}>
+                        {d.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              ) : (
+                ticket.department.name
+              )}
+            </Field>
             <Field label="Responsável">
               {staff && ticket.status !== 'closed' ? (
                 <Select

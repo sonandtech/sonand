@@ -12,6 +12,7 @@ import { useCurrentUser } from '@/lib/auth'
 import { cn } from '@/lib/utils'
 import { formatDateTime, formatRelative } from '@/lib/format'
 import { isStaff } from '@/lib/types'
+import { useDepartments } from '@/modules/setores/api'
 import { useStaffUsers, useTickets } from '../api'
 import { SlaIndicator } from '../components/SlaIndicator'
 import { PriorityLabel, StatusBadge } from '../components/badges'
@@ -36,6 +37,7 @@ export function TicketsListPage() {
       status: statusesFor(statusParam),
       category: params.get('category') ? [params.get('category') as Category] : undefined,
       priority: params.get('priority') ? [params.get('priority') as Priority] : undefined,
+      department: params.get('setor') ? [Number(params.get('setor'))] : undefined,
       assignee: params.get('assignee') ?? undefined,
       q: params.get('q') ?? undefined,
       sla: (params.get('sla') as TicketFilters['sla']) ?? undefined,
@@ -75,7 +77,9 @@ export function TicketsListPage() {
 
   const { data, isLoading, isError, error } = useTickets(filters)
   const { data: staffUsers } = useStaffUsers(staff)
-  const hasFilters = ['status', 'category', 'priority', 'assignee', 'q', 'sla', 'de', 'ate'].some((k) => params.get(k))
+  const { data: departments } = useDepartments()
+  const multiDept = (departments?.length ?? 0) > 1
+  const hasFilters = ['status', 'setor', 'category', 'priority', 'assignee', 'q', 'sla', 'de', 'ate'].some((k) => params.get(k))
 
   // "Por data" no menu lateral abre o seletor de período
   const location = useLocation()
@@ -145,6 +149,14 @@ export function TicketsListPage() {
             aria-label="Buscar chamados"
           />
         </div>
+        {multiDept && (
+          <FilterSelect
+            label="Setor"
+            value={params.get('setor') ?? ''}
+            onChange={(v) => setParam('setor', v)}
+            options={departments!.map((d) => [String(d.id), d.name] as [string, string])}
+          />
+        )}
         <FilterSelect
           label="Categoria"
           value={params.get('category') ?? ''}
@@ -236,7 +248,10 @@ export function TicketsListPage() {
                   <Link to={`/tickets/${t.id}`} className="font-medium hover:underline" onClick={(e) => e.stopPropagation()}>
                     {t.title}
                   </Link>
-                  <div className="text-xs text-muted-foreground">{CATEGORY_LABEL[t.category]}</div>
+                  <div className="text-xs text-muted-foreground">
+                    {CATEGORY_LABEL[t.category]}
+                    {multiDept && ` · ${t.department.name}`}
+                  </div>
                 </TableCell>
                 <TableCell>
                   <StatusBadge status={t.status} />

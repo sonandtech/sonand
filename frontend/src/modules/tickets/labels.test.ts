@@ -10,6 +10,7 @@ describe('describeEvent', () => {
     expect(describeEvent('assignee_changed', 'Carla', null)).toBe('removeu Carla como responsável')
     expect(describeEvent('assignee_changed', null, 'Carla', 'Carla')).toBe('assumiu o chamado')
     expect(describeEvent('priority_changed', 'low', 'high')).toBe('alterou a prioridade de Baixa para Alta')
+    expect(describeEvent('department_changed', 'TI', 'RH')).toBe('transferiu do setor TI para RH')
   })
 })
 

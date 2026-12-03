@@ -13,6 +13,7 @@ from app.modules.acessos.router import router as acessos_router
 from app.modules.contas import service as contas_service
 from app.modules.contas.router import router as contas_router
 from app.modules.dashboards.router import router as dashboards_router
+from app.modules.departments.router import router as departments_router
 from app.modules.estoque.router import router as estoque_router
 from app.modules.platform.router import router as platform_router
 from app.modules.tickets.router import router as tickets_router
@@ -56,6 +57,7 @@ def create_app() -> FastAPI:
     app.include_router(acessos_router)
     app.include_router(contas_router)
     app.include_router(dashboards_router)
+    app.include_router(departments_router)
     app.include_router(platform_router)
 
     @app.get("/api/health", tags=["health"])

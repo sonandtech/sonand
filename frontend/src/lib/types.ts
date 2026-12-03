@@ -25,7 +25,7 @@ export interface Invite {
 
 export const ROLE_LABEL: Record<Role, string> = {
   funcionario: 'Funcionário',
-  ti: 'TI',
+  ti: 'Equipe (atende setores)',
   admin: 'Administrador',
 }
 

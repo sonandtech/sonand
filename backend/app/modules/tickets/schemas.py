@@ -3,6 +3,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from app.modules.departments.schemas import DepartmentRef
 from app.modules.tickets.models import Category, EventType, Priority, Status
 from app.modules.users.schemas import UserRef
 
@@ -30,6 +31,7 @@ class TicketSummary(_Out):
     status: Status
     requester: UserRef
     assignee: UserRef | None
+    department: DepartmentRef
     created_at: datetime
     updated_at: datetime
     resolved_at: datetime | None
@@ -72,6 +74,8 @@ class TicketDetail(TicketSummary):
     events: list[EventOut]
     allowed_transitions: list[Status]
     can_reopen: bool
+    can_manage: bool  # equipe que atende o setor do chamado (notas internas, status...)
+    assignable: list[UserRef]  # quem pode ser responsável (vazio se não pode gerenciar)
     first_response_due_at: datetime | None
     resolution_due_at: datetime | None
     first_response_at: datetime | None
@@ -79,9 +83,13 @@ class TicketDetail(TicketSummary):
 
 
 class TicketUpdate(BaseModel):
-    """Campos alteráveis pela TI. `assignee_id: null` remove o responsável."""
+    """Campos alteráveis pela equipe do setor. `assignee_id: null` remove o responsável.
+
+    `department_id` transfere o chamado para outro setor.
+    """
 
     status: Status | None = None
+    department_id: int | None = None
     assignee_id: int | None = None
     priority: Priority | None = None
     category: Category | None = None
@@ -124,6 +132,7 @@ class TicketFilters(BaseModel):
     status: list[Status] = []
     category: list[Category] = []
     priority: list[Priority] = []
+    department: list[int] = []
     assignee: str | None = None  # id numérico, "me" ou "none"
     q: str | None = None
     sla: Literal["breached", "due_soon"] | None = None

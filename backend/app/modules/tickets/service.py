@@ -7,12 +7,15 @@ from datetime import date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
 from fastapi import HTTPException, UploadFile, status
-from sqlalchemy import DateTime, Interval, Select, and_, case, func, literal, or_, select, update
+from sqlalchemy import DateTime, Interval, and_, case, func, literal, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
 from app.core.db import utcnow
 from app.core.storage import Storage
+from app.modules.departments import service as departments
+from app.modules.departments.models import Department
+from app.modules.departments.service import scope_for
 from app.modules.tickets import sla
 from app.modules.tickets.models import (
     Category,
@@ -34,7 +37,7 @@ from app.modules.tickets.schemas import (
     TicketFilters,
     TicketStats,
 )
-from app.modules.users.models import Role, User
+from app.modules.users.models import User
 
 LOCAL_TZ = ZoneInfo("America/Sao_Paulo")
 STATUS_ORDER = list(Status)
@@ -230,6 +233,7 @@ async def provision_tenant(db: AsyncSession) -> None:
             always_on=False,
         )
     )
+    await departments.ensure_default(db)
     await db.flush()
 
 
@@ -273,15 +277,10 @@ def sla_due_soon_clause(now: datetime):
 # ---------------------------------------------------------------- consultas
 
 
-def _visible_to(stmt: Select, user: User) -> Select:
-    if not user.is_staff:
-        stmt = stmt.where(Ticket.requester_id == user.id)
-    return stmt
-
-
 async def get_ticket_for_user(db: AsyncSession, ticket_id: int, user: User) -> Ticket:
+    """Chamado que a pessoa pode ver: dos setores dela (equipe) ou aberto por ela."""
     ticket = await db.get(Ticket, ticket_id)
-    if ticket is None or (not user.is_staff and ticket.requester_id != user.id):
+    if ticket is None or not (await scope_for(db, user)).sees(ticket):
         raise _not_found()
     return ticket
 
@@ -295,7 +294,9 @@ def _day_start(d: date) -> datetime:
 
 
 async def list_tickets(db: AsyncSession, user: User, f: TicketFilters) -> tuple[list[Ticket], int]:
-    stmt = _visible_to(select(Ticket), user)
+    stmt = (await scope_for(db, user)).where(select(Ticket))
+    if f.department:
+        stmt = stmt.where(Ticket.department_id.in_(f.department))
     if f.status:
         stmt = stmt.where(Ticket.status.in_(f.status))
     if f.category:
@@ -346,8 +347,10 @@ async def stats(db: AsyncSession, user: User, days: int) -> TicketStats:
     def local_day(col):
         return func.date(func.timezone(LOCAL_TZ.key, col))
 
+    scope = await scope_for(db, user)
+
     async def grouped(col, *where) -> dict:
-        stmt = _visible_to(select(col, func.count()), user).where(*where).group_by(col)
+        stmt = scope.where(select(col, func.count())).where(*where).group_by(col)
         return {k: n for k, n in (await db.execute(stmt)).all()}
 
     opened_by_day = await grouped(local_day(Ticket.created_at), Ticket.created_at >= since)
@@ -368,23 +371,31 @@ async def stats(db: AsyncSession, user: User, days: int) -> TicketStats:
     )
 
 
-async def dashboard(db: AsyncSession) -> DashboardCounts:
-    rows = await db.execute(select(Ticket.status, func.count()).group_by(Ticket.status))
+async def dashboard(db: AsyncSession, user: User) -> DashboardCounts:
+    """Contadores dos chamados que a pessoa enxerga (setores dela)."""
+    scope = await scope_for(db, user)
+
+    async def count(*where) -> int:
+        return await db.scalar(scope.where(select(func.count(Ticket.id))).where(*where)) or 0
+
+    rows = await db.execute(
+        scope.where(select(Ticket.status, func.count())).group_by(Ticket.status)
+    )
     counts = {s: n for s, n in rows.all()}
     today_start = datetime.combine(datetime.now(LOCAL_TZ).date(), time.min, LOCAL_TZ)
-    resolved_today = await db.scalar(select(func.count()).where(Ticket.resolved_at >= today_start))
     now = utcnow()
     return DashboardCounts(
         open=counts.get(Status.open, 0),
         in_progress=counts.get(Status.in_progress, 0),
         waiting_user=counts.get(Status.waiting_user, 0),
-        resolved_today=resolved_today or 0,
-        sla_breached=await db.scalar(select(func.count()).where(sla_breached_clause(now))) or 0,
-        sla_due_soon=await db.scalar(select(func.count()).where(sla_due_soon_clause(now))) or 0,
+        resolved_today=await count(Ticket.resolved_at >= today_start),
+        sla_breached=await count(sla_breached_clause(now)),
+        sla_due_soon=await count(sla_due_soon_clause(now)),
     )
 
 
 async def load_detail(db: AsyncSession, ticket: Ticket, user: User) -> dict:
+    manage = (await scope_for(db, user)).handles(ticket)
     msg_stmt = (
         select(TicketMessage)
         .where(TicketMessage.ticket_id == ticket.id)
@@ -395,7 +406,7 @@ async def load_detail(db: AsyncSession, ticket: Ticket, user: User) -> dict:
         .where(TicketAttachment.ticket_id == ticket.id)
         .order_by(TicketAttachment.id)
     )
-    if not user.is_staff:
+    if not manage:
         msg_stmt = msg_stmt.where(TicketMessage.internal.is_(False))
         att_stmt = att_stmt.where(TicketAttachment.internal.is_(False))
     messages = (await db.scalars(msg_stmt)).unique().all()
@@ -431,6 +442,7 @@ async def load_detail(db: AsyncSession, ticket: Ticket, user: User) -> dict:
                 "status",
                 "requester",
                 "assignee",
+                "department",
                 "created_at",
                 "updated_at",
                 "resolved_at",
@@ -456,9 +468,11 @@ async def load_detail(db: AsyncSession, ticket: Ticket, user: User) -> dict:
         ],
         "events": events,
         "allowed_transitions": (
-            [s for s in STATUS_ORDER if s in TRANSITIONS[ticket.status]] if user.is_staff else []
+            [s for s in STATUS_ORDER if s in TRANSITIONS[ticket.status]] if manage else []
         ),
-        "can_reopen": can_reopen(ticket, user),
+        "can_reopen": can_reopen(ticket, user, manage),
+        "can_manage": manage,
+        "assignable": await departments.handlers(db, ticket.department_id) if manage else [],
     }
 
 
@@ -466,7 +480,10 @@ async def get_attachment(
     db: AsyncSession, ticket: Ticket, attachment_id: int, user: User
 ) -> TicketAttachment:
     att = await db.get(TicketAttachment, attachment_id)
-    if att is None or att.ticket_id != ticket.id or (att.internal and not user.is_staff):
+    internal_denied = (
+        att is not None and att.internal and not (await scope_for(db, user)).handles(ticket)
+    )
+    if att is None or att.ticket_id != ticket.id or internal_denied:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Anexo não encontrado")
     return att
 
@@ -529,10 +546,12 @@ async def create_ticket(
     category: Category,
     priority: Priority,
     files: list[PendingFile],
+    department_id: int | None = None,
 ) -> Ticket:
     title, description = title.strip(), description.strip()
     if not title or not description:
         raise _bad_request("Título e descrição são obrigatórios")
+    department = await departments.resolve_for_new_ticket(db, department_id)
     now = utcnow()
     ticket = Ticket(
         number=await _next_number(db),
@@ -542,6 +561,7 @@ async def create_ticket(
         priority=priority,
         status=Status.open,
         requester_id=user.id,
+        department_id=department.id,
         created_at=now,
         updated_at=now,
     )
@@ -567,32 +587,43 @@ async def create_ticket(
     return ticket
 
 
+def _set_assignee(db: AsyncSession, ticket: Ticket, actor: User, new: User | None) -> None:
+    old_name = ticket.assignee.name if ticket.assignee else None
+    ticket.assignee_id = new.id if new else None
+    ticket.assignee = new
+    db.add(_event(ticket, actor, EventType.assignee_changed, old_name, new.name if new else None))
+
+
+async def _transfer(db: AsyncSession, ticket: Ticket, actor: User, department_id: int) -> None:
+    """Manda o chamado para outro setor; sai o responsável que não atende o setor novo."""
+    target = await db.get(Department, department_id)
+    if target is None or not target.is_active:
+        raise _bad_request("Setor inválido")
+    db.add(_event(ticket, actor, EventType.department_changed, ticket.department.name, target.name))
+    ticket.department_id = target.id
+    ticket.department = target
+    if ticket.assignee_id is not None:
+        allowed = {u.id for u in await departments.handlers(db, target.id)}
+        if ticket.assignee_id not in allowed:
+            _set_assignee(db, ticket, actor, None)
+
+
 async def update_ticket(db: AsyncSession, ticket: Ticket, actor: User, changes: dict) -> Ticket:
-    """Aplica alterações da TI. `changes` contém só os campos enviados."""
+    """Aplica alterações da equipe do setor. `changes` contém só os campos enviados."""
+    if not (await scope_for(db, actor)).handles(ticket):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Chamado de outro setor")
     cal = await get_calendar(db)
+    if (d := changes.get("department_id")) and d != ticket.department_id:
+        await _transfer(db, ticket, actor, d)
     if "assignee_id" in changes and changes["assignee_id"] != ticket.assignee_id:
         new_id = changes["assignee_id"]
         new_assignee = None
         if new_id is not None:
-            new_assignee = await db.get(User, new_id)
-            if (
-                new_assignee is None
-                or not new_assignee.is_active
-                or new_assignee.role not in (Role.ti, Role.admin)
-            ):
-                raise _bad_request("Responsável deve ser um usuário ativo da TI")
-        old_name = ticket.assignee.name if ticket.assignee else None
-        ticket.assignee_id = new_id
-        ticket.assignee = new_assignee
-        db.add(
-            _event(
-                ticket,
-                actor,
-                EventType.assignee_changed,
-                old_name,
-                new_assignee.name if new_assignee else None,
-            )
-        )
+            allowed = {u.id: u for u in await departments.handlers(db, ticket.department_id)}
+            new_assignee = allowed.get(new_id)
+            if new_assignee is None:
+                raise _bad_request("Responsável deve ser alguém da equipe que atende este setor")
+        _set_assignee(db, ticket, actor, new_assignee)
     if (p := changes.get("priority")) and p != ticket.priority:
         db.add(_event(ticket, actor, EventType.priority_changed, ticket.priority, p))
         ticket.priority = p
@@ -615,12 +646,13 @@ async def update_ticket(db: AsyncSession, ticket: Ticket, actor: User, changes: 
     return ticket
 
 
-def can_reopen(ticket: Ticket, user: User) -> bool:
-    return ticket.status == Status.resolved and (user.is_staff or ticket.requester_id == user.id)
+def can_reopen(ticket: Ticket, user: User, manage: bool) -> bool:
+    return ticket.status == Status.resolved and (manage or ticket.requester_id == user.id)
 
 
 async def reopen_ticket(db: AsyncSession, ticket: Ticket, actor: User) -> Ticket:
-    if not can_reopen(ticket, actor):
+    manage = (await scope_for(db, actor)).handles(ticket)
+    if not can_reopen(ticket, actor, manage):
         raise _bad_request("Só é possível reabrir chamados resolvidos")
     _apply_status(db, ticket, Status.open, actor, await get_calendar(db))
     ticket.updated_at = utcnow()
@@ -642,7 +674,8 @@ async def add_message(
     body = body.strip()
     if not body and not files:
         raise _bad_request("A mensagem não pode estar vazia")
-    if internal and not author.is_staff:
+    manage = (await scope_for(db, author)).handles(ticket)
+    if internal and not manage:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Sem permissão para nota interna")
     if ticket.status == Status.closed:
         raise _bad_request("Chamado fechado não aceita novas mensagens")
@@ -659,7 +692,7 @@ async def add_message(
     # Primeira resposta pública da TI ao solicitante (nota interna não conta)
     if (
         not internal
-        and author.is_staff
+        and manage
         and author.id != ticket.requester_id
         and ticket.resolution_due_at is not None
     ):
