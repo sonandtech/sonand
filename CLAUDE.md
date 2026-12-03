@@ -1,7 +1,6 @@
 # Sonand — Plataforma central de TI
 
-Plataforma **multiempresa (SaaS)** com quatro módulos: **Tickets**, **Estoque**, **Acessos** e **Contas a Pagar**.
-Construída em etapas: um módulo por vez, começando por Tickets. Não implemente módulos futuros sem pedido explícito — apenas deixe o item no menu com tela "Em breve".
+Plataforma **multiempresa (SaaS)** com quatro módulos: **Tickets**, **Estoque**, **Acessos** e **Contas a Pagar** — todos implementados.
 
 ## Stack
 
@@ -9,7 +8,7 @@ Construída em etapas: um módulo por vez, começando por Tickets. Não implemen
 - **Banco:** PostgreSQL 16
 - **Frontend:** React + Vite + TypeScript, Tailwind CSS, shadcn/ui, TanStack Query, React Router
 - **Auth:** e-mail/senha (convite por link) e Microsoft Entra ID multi-tenant; JWT próprio por empresa. Em desenvolvimento, `DEV_LOGIN=true` permite login simulado.
-- **Infra local:** Docker Compose (api, web, db). **Produção:** imagem única (`Dockerfile` na raiz) em GCP ou AWS, ver `docs/DEPLOY.md`.
+- **Infra local:** Docker Compose (api, web, db, mailpit). **Produção:** imagem única (`Dockerfile` na raiz) em GCP ou AWS, ver `docs/DEPLOY.md`.
 - **Testes:** pytest + httpx (backend), Vitest (frontend)
 
 ## Estrutura
@@ -18,14 +17,15 @@ Construída em etapas: um módulo por vez, começando por Tickets. Não implemen
 sonand/
   backend/
     app/
-      core/          # config, segurança, db, dependências
+      core/          # config, segurança, db, rls, crypto, graph, mail, storage
       modules/
         platform/    # empresas (tenants) e console Sonand
         users/       # usuários, login, convites
         tickets/     # models.py, schemas.py, service.py, router.py
-        estoque/     # (futuro)
-        acessos/     # (futuro)
-        contas/      # (futuro)
+        estoque/     # itens e movimentações
+        acessos/     # recursos, concessões, adaptadores Control iD / Graph (providers.py)
+        contas/      # contas a pagar, leitura da caixa (mailbox.py), boleto.py, extraction.py
+        notifications/  # e-mails automáticos (templates + TicketNotifier)
       main.py
     alembic/
     tests/
@@ -81,11 +81,27 @@ Campos do chamado: número sequencial legível por empresa (ex. SON-0001, prefix
 - "Vence em breve" = faltam até 25% da meta, limitado a 2h. Regras em `modules/tickets/sla.py` (lógica pura, testada sem banco).
 - Métricas por operador (`/api/tickets/metrics`): 1ª resposta → quem respondeu; resolução → quem resolveu; reabertos/fila/estourados → responsável atual. Admin vê todos; ti vê só a si + total da equipe.
 
-## Módulos futuros (não implementar ainda)
+## Módulo 2 — Estoque
 
-- **Estoque:** itens, quantidades, movimentações, vínculo com chamados de "Pedido de equipamento".
-- **Acessos:** físico (equipamentos Control iD) e sistemas (contas/licenças/grupos via Microsoft Graph).
-- **Contas a Pagar:** leitura de boletos/faturas de uma caixa de e-mail (Microsoft Graph), extração de fornecedor, valor e vencimento, controle de status de pagamento.
+- Itens (`inventory_items`): SKU único por empresa (maiúsculas), categoria, unidade, saldo, mínimo, local.
+- Saldo **só** muda por movimentação (`inventory_movements`: entrada, saída, ajuste) com `balance_after`; a linha do item é travada (`FOR UPDATE`). Saída nunca deixa saldo negativo (409).
+- Saída pode apontar chamado de "Pedido de equipamento" (outra categoria → 400); destinatário padrão = solicitante; o chamado ganha nota interna.
+
+## Módulo 3 — Acessos
+
+- Recursos (`access_resources`): porta (Control iD; `external_id` = regra de acesso), grupo M365 (object id), licença M365 (skuId). Senha do equipamento em `device_secret`, criptografada (`core/crypto.py`), nunca devolvida.
+- Concessões (`access_grants`): `active` / `revoked` / `failed`; no máximo uma ativa por pessoa+recurso (índice parcial). Nada é dado como concedido sem a integração confirmar; falha de revogação mantém `active` com `last_error` ("Precisa de atenção").
+- Integrações atrás de `providers.provider_for(kind)`; `ACCESS_INTEGRATION=simulated` (padrão) não chama nada externo. Graph usa client credentials no diretório da empresa (`core/graph.py`).
+- Desativar usuário → `revoke_all_for_user`. Validade (`expires_at`) → varredura em `main._lifespan`. Porta só com chamado "Acesso físico"; grupo/licença só com "Acesso a sistema".
+- Gestão: ti/admin; cadastro de recursos: admin; `/api/access/me` para qualquer usuário.
+
+## Módulo 4 — Contas a Pagar
+
+- Contas (`bills`): fornecedor, CNPJ, valor (Numeric), vencimento (date), linha digitável (só dígitos), avisos da extração, pagamento, origem (email/upload/manual) e PDF no storage (`t<id>/bills/`).
+- Fluxo: `to_review` → `open` → `paid` (estorno volta a `open`); `canceled` reabre para `open`. Aprovar/pagar exige valor e vencimento. "Vencida" é derivada (pendente com vencimento < hoje em SP).
+- Importação idempotente por `email_message_id`; e-mail sem PDF e sem linha digitável é ignorado; mesma linha digitável em outra conta ativa vira aviso de duplicata.
+- `boleto.py` (DV mód. 10/11, fator de vencimento com reinício em 22/02/2025, arrecadação 48 dígitos) e `extraction.py` são lógica pura com testes próprios (`test_boleto.py`).
+- Caixa por empresa em `payables_settings` (admin configura). `PAYABLES_INTEGRATION=simulated` traz boletos de exemplo (`demo.py`).
 
 ## Convenções
 
@@ -99,8 +115,7 @@ Campos do chamado: número sequencial legível por empresa (ex. SON-0001, prefix
 ## Comandos
 
 ```
-docker compose up -d                 # sobe api, web e db
-docker compose exec api alembic upgrade head
+docker compose up -d                 # sobe db, api (migrations + seed automáticos), web e mailpit
 docker compose exec api python -m app.seed   # dev: sonand.localhost, demo.localhost, admin.localhost
 docker compose exec api pytest
 cd frontend && npm run dev

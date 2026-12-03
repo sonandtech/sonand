@@ -63,6 +63,9 @@ como variáveis de ambiente:
 | `BASE_DOMAIN` | `sonand.com.br` |
 | `STORAGE_BACKEND`, `S3_*` | ver item 2 |
 | `MS_CLIENT_ID`, `MS_API_SCOPE` | opcional, ver item 5 |
+| `MS_CLIENT_SECRET` | segredo do app, para as integrações do item 6 |
+| `ACCESS_INTEGRATION`, `PAYABLES_INTEGRATION` | `simulated` (padrão) ou `live`, ver item 6 |
+| `DATA_ENCRYPTION_KEY` | chave Fernet dos segredos no banco (senha dos equipamentos); gere uma e guarde no cofre |
 
 A aplicação **não sobe** com `APP_ENV=production` se `DEV_LOGIN` ou
 `ALLOW_TENANT_HEADER` estiverem ligados, ou se `SECRET_KEY` for fraco.
@@ -117,6 +120,36 @@ Depois, em `https://admin.sonand.com.br`:
 
 O backend só aceita tokens cujo diretório (`tid`) seja o vinculado à empresa daquele
 subdomínio. A conta Microsoft de uma empresa não entra em outra.
+
+## 6. Integrações (Acessos e Contas a Pagar)
+
+Começam em `simulated`: tudo é registrado, mas nada sai da Sonand. Para ligar:
+
+**Microsoft 365 (grupos, licenças e caixa de contas).** Use o mesmo app registration do item 5:
+
+1. Em *Certificates & secrets*, crie um *client secret* e guarde em `MS_CLIENT_SECRET`.
+2. Em *API permissions › Microsoft Graph › Application permissions*, adicione
+   `GroupMember.ReadWrite.All`, `User.ReadWrite.All` (licenças), `User.Read.All` e, para Contas a Pagar,
+   `Mail.Read`.
+3. O admin de cada cliente concede consentimento de administrador para o app no próprio Entra
+   (`https://login.microsoftonline.com/<tenant-id>/adminconsent?client_id=<client-id>`).
+4. Recomendado: limite o `Mail.Read` à caixa de contas com uma *Application Access Policy* do Exchange
+   (`New-ApplicationAccessPolicy -AccessRight RestrictAccess ...`).
+5. Defina `ACCESS_INTEGRATION=live` e/ou `PAYABLES_INTEGRATION=live`. A empresa precisa ter o Tenant ID
+   informado no console. No módulo Contas, o admin da empresa cadastra a caixa (ex.: `financeiro@empresa.com.br`)
+   e liga a leitura automática (a cada `PAYABLES_SYNC_MINUTES`).
+
+Os grupos e licenças são cadastrados com o *Object ID* do grupo e o *SKU ID* da licença (Entra › Grupos;
+`GET /subscribedSkus`). O usuário é localizado no Microsoft 365 pelo e-mail cadastrado na Sonand.
+
+**Control iD (portas).** A API fala direto com o equipamento (`login.fcgi`, `create_objects.fcgi`…), então
+ele precisa estar alcançável a partir da API: rode a Sonand na rede do cliente, ou use VPN/túnel até o
+equipamento. Cada porta é cadastrada com o endereço, login e senha do equipamento e o número da **regra de
+acesso** que libera aquela porta. O usuário é criado no equipamento com o mesmo id da Sonand; o cadastro de
+cartão ou biometria continua sendo feito no próprio equipamento.
+
+As varreduras periódicas (acessos vencidos e leitura das caixas) rodam dentro do processo da API. Com mais de
+uma instância, deixe-as ligadas em só uma (`ACCESS_EXPIRY_SWEEP_MINUTES=0` e `PAYABLES_SYNC_MINUTES=0` nas demais).
 
 ## Como o isolamento funciona
 

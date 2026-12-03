@@ -24,6 +24,25 @@ os.environ["DEV_LOGIN"] = "true"
 os.environ["BASE_DOMAIN"] = "sonand.test"
 os.environ["ALLOW_TENANT_HEADER"] = "false"
 os.environ["MAIL_BACKEND"] = "memory"
+# Testes não dependem do .env/compose de quem roda (ex.: SMTP_STARTTLS=false no docker-compose)
+os.environ.update(
+    {
+        "MS_CLIENT_ID": "",
+        "MS_API_SCOPE": "",
+        "MS_AUDIENCE": "",
+        "MS_CLIENT_SECRET": "",
+        "SMTP_HOST": "localhost",
+        "SMTP_PORT": "587",
+        "SMTP_USERNAME": "",
+        "SMTP_PASSWORD": "",
+        "SMTP_STARTTLS": "true",
+        "SMTP_SSL": "false",
+        "ACCESS_INTEGRATION": "simulated",
+        "PAYABLES_INTEGRATION": "simulated",
+        "DATA_ENCRYPTION_KEY": "",
+        "STORAGE_BACKEND": "local",
+    }
+)
 os.environ["UPLOAD_DIR"] = tempfile.mkdtemp(prefix="sonand-uploads-")
 
 import pytest  # noqa: E402
