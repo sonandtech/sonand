@@ -1,3 +1,5 @@
+import asyncio
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request, Response
@@ -5,15 +7,29 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 
 from app.core.config import get_settings
+from app.modules.acessos import service as acessos_service
+from app.modules.acessos.router import router as acessos_router
 from app.modules.estoque.router import router as estoque_router
 from app.modules.platform.router import router as platform_router
 from app.modules.tickets.router import router as tickets_router
 from app.modules.users.router import auth_router, tenant_router, users_router
 
 
+@asynccontextmanager
+async def _lifespan(app: FastAPI):
+    """Tarefas periódicas: revogação de acessos temporários vencidos."""
+    settings = get_settings()
+    tasks = []
+    if settings.access_expiry_sweep_minutes > 0 and settings.app_env != "test":
+        tasks.append(asyncio.create_task(acessos_service.expiry_loop()))
+    yield
+    for t in tasks:
+        t.cancel()
+
+
 def create_app() -> FastAPI:
     settings = get_settings()
-    app = FastAPI(title="Sonand — Plataforma de TI", version="0.1.0")
+    app = FastAPI(title="Sonand — Plataforma de TI", version="0.1.0", lifespan=_lifespan)
     if settings.cors_origins:  # em produção o frontend é servido pela própria API
         app.add_middleware(
             CORSMiddleware,
@@ -27,6 +43,7 @@ def create_app() -> FastAPI:
     app.include_router(users_router)
     app.include_router(tickets_router)
     app.include_router(estoque_router)
+    app.include_router(acessos_router)
     app.include_router(platform_router)
 
     @app.get("/api/health", tags=["health"])

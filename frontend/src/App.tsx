@@ -10,6 +10,7 @@ import { UsersPage } from '@/modules/admin/UsersPage'
 import { AcceptInvitePage } from '@/modules/auth/AcceptInvitePage'
 import { LoginPage } from '@/modules/auth/LoginPage'
 import { NoTenantScreen, SuspendedScreen } from '@/modules/auth/StatusScreens'
+import { AccessPage } from '@/modules/acessos/AccessPage'
 import { InventoryItemPage } from '@/modules/estoque/InventoryItemPage'
 import { InventoryListPage } from '@/modules/estoque/InventoryListPage'
 import { ComingSoonPage } from '@/modules/placeholder/ComingSoonPage'
@@ -81,10 +82,7 @@ export function App() {
               </StaffOnly>
             }
           />
-          <Route
-            path="acessos"
-            element={<ComingSoonPage title="Acessos" description="Gestão de acessos físicos (Control iD) e de sistemas (Microsoft 365)." />}
-          />
+          <Route path="acessos" element={<AccessPage />} />
           <Route
             path="contas"
             element={<ComingSoonPage title="Contas a Pagar" description="Leitura automática de boletos e faturas recebidos por e-mail, com controle de vencimentos." />}

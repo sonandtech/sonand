@@ -202,4 +202,6 @@ async def update_user(user_id: int, data: UserUpdate, db: TenantDB, admin: Admin
         raise HTTPException(
             status.HTTP_400_BAD_REQUEST, "Você não pode remover o próprio acesso de admin"
         )
-    return await service.update_user(db, user, role=data.role, is_active=data.is_active)
+    return await service.update_user(
+        db, user, role=data.role, is_active=data.is_active, actor=admin
+    )

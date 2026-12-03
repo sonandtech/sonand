@@ -19,7 +19,7 @@ import { Logo } from './Logo'
 const NAV: { to: string; label: string; icon: typeof Ticket; soon?: boolean; staffOnly?: boolean }[] = [
   { to: '/tickets', label: 'Tickets', icon: Ticket },
   { to: '/estoque', label: 'Estoque', icon: Boxes, staffOnly: true },
-  { to: '/acessos', label: 'Acessos', icon: KeyRound, soon: true },
+  { to: '/acessos', label: 'Acessos', icon: KeyRound },
   { to: '/contas', label: 'Contas a Pagar', icon: Receipt, soon: true },
 ]
 

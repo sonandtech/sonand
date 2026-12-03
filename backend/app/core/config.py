@@ -34,6 +34,15 @@ class Settings(BaseSettings):
     ms_api_scope: str = ""  # ex.: api://<client-id>/access_as_user
     ms_audience: str = ""  # audience do access token; padrão = ms_client_id
 
+    # Segredo de app do Entra ID (client credentials) usado pelo módulo Acessos no Graph
+    ms_client_secret: str = ""
+    # Integrações do módulo Acessos: simulated (nada sai da Sonand) ou live (Graph/Control iD)
+    access_integration: Literal["simulated", "live"] = "simulated"
+    # Varredura que revoga acessos vencidos (minutos; 0 desliga)
+    access_expiry_sweep_minutes: int = 5
+    # Chave Fernet para segredos guardados no banco; vazio = derivada de SECRET_KEY
+    data_encryption_key: str = ""
+
     # Storage de anexos
     storage_backend: Literal["local", "s3"] = "local"
     upload_dir: str = "/data/uploads"

@@ -36,7 +36,12 @@ async def list_users(
 
 
 async def update_user(
-    db: AsyncSession, user: User, *, role: Role | None, is_active: bool | None
+    db: AsyncSession,
+    user: User,
+    *,
+    role: Role | None,
+    is_active: bool | None,
+    actor: User | None = None,
 ) -> User:
     if role is not None:
         user.role = role
@@ -45,6 +50,10 @@ async def update_user(
             await ensure_seat(db, user.role)
         if user.is_active and not is_active:
             user.revoke_sessions()
+            # desligamento: tira portas, grupos e licenças (import tardio evita ciclo)
+            from app.modules.acessos.service import revoke_all_for_user
+
+            await revoke_all_for_user(db, user, actor)
         user.is_active = is_active
     await db.commit()
     await db.refresh(user)
