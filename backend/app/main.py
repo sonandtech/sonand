@@ -5,6 +5,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 
 from app.core.config import get_settings
+from app.modules.estoque.router import router as estoque_router
 from app.modules.platform.router import router as platform_router
 from app.modules.tickets.router import router as tickets_router
 from app.modules.users.router import auth_router, tenant_router, users_router
@@ -25,6 +26,7 @@ def create_app() -> FastAPI:
     app.include_router(auth_router)
     app.include_router(users_router)
     app.include_router(tickets_router)
+    app.include_router(estoque_router)
     app.include_router(platform_router)
 
     @app.get("/api/health", tags=["health"])

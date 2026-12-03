@@ -10,6 +10,8 @@ import { UsersPage } from '@/modules/admin/UsersPage'
 import { AcceptInvitePage } from '@/modules/auth/AcceptInvitePage'
 import { LoginPage } from '@/modules/auth/LoginPage'
 import { NoTenantScreen, SuspendedScreen } from '@/modules/auth/StatusScreens'
+import { InventoryItemPage } from '@/modules/estoque/InventoryItemPage'
+import { InventoryListPage } from '@/modules/estoque/InventoryListPage'
 import { ComingSoonPage } from '@/modules/placeholder/ComingSoonPage'
 import { MetricsPage } from '@/modules/tickets/pages/MetricsPage'
 import { NewTicketPage } from '@/modules/tickets/pages/NewTicketPage'
@@ -65,7 +67,19 @@ export function App() {
           />
           <Route
             path="estoque"
-            element={<ComingSoonPage title="Estoque" description="Controle de itens, quantidades e movimentações, integrado aos pedidos de equipamento." />}
+            element={
+              <StaffOnly>
+                <InventoryListPage />
+              </StaffOnly>
+            }
+          />
+          <Route
+            path="estoque/:id"
+            element={
+              <StaffOnly>
+                <InventoryItemPage />
+              </StaffOnly>
+            }
           />
           <Route
             path="acessos"

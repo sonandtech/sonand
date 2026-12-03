@@ -16,9 +16,9 @@ import { isStaff, ROLE_LABEL } from '@/lib/types'
 import { cn } from '@/lib/utils'
 import { Logo } from './Logo'
 
-const NAV = [
+const NAV: { to: string; label: string; icon: typeof Ticket; soon?: boolean; staffOnly?: boolean }[] = [
   { to: '/tickets', label: 'Tickets', icon: Ticket },
-  { to: '/estoque', label: 'Estoque', icon: Boxes, soon: true },
+  { to: '/estoque', label: 'Estoque', icon: Boxes, staffOnly: true },
   { to: '/acessos', label: 'Acessos', icon: KeyRound, soon: true },
   { to: '/contas', label: 'Contas a Pagar', icon: Receipt, soon: true },
 ]
@@ -73,9 +73,9 @@ export function AppLayout() {
         <Logo />
       </div>
       <nav className="flex-1 space-y-1 px-3 py-2" aria-label="Módulos">
-        {NAV.map((n) => (
+        {NAV.filter((n) => !n.staffOnly || isStaff(user)).map((n) => (
           <div key={n.to} className="space-y-1">
-            <NavItem {...n} />
+            <NavItem to={n.to} label={n.label} icon={n.icon} soon={n.soon} />
             {n.to === '/tickets' && isStaff(user) && <NavItem to="/metricas" label="Métricas" icon={BarChart3} sub />}
           </div>
         ))}

@@ -11,6 +11,7 @@ import { CATEGORIES, CATEGORY_LABEL, PRIORITIES, PRIORITY_LABEL, STATUS_ACTION }
 import type { Category, Priority, TicketDetail, TicketUpdate } from '../types'
 import { PriorityLabel } from './badges'
 import { SlaCard } from './SlaCard'
+import { TicketInventoryCard } from '@/modules/estoque/TicketInventoryCard'
 
 const NONE = '__none__'
 
@@ -78,6 +79,8 @@ export function TicketSidebar({ ticket, user, staff }: { ticket: TicketDetail; u
       )}
 
       {staff && <SlaCard ticket={ticket} />}
+
+      {staff && ticket.category === 'equipment_request' && <TicketInventoryCard ticket={ticket} />}
 
       <Card className="gap-3">
         <CardHeader>

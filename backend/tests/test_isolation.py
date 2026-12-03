@@ -120,3 +120,23 @@ async def test_same_email_in_two_companies_are_separate_accounts(acme, globex):
             "/api/auth/login", json={"email": a.email, "password": "senha-da-globex-1"}
         )
         assert bad.status_code == 401
+
+
+async def test_every_tenant_table_has_rls():
+    """Rede de segurança: toda tabela com tenant_id precisa de RLS + política."""
+    from tests.conftest import owner_sql
+
+    rows = await owner_sql(
+        """
+        SELECT c.relname, c.relrowsecurity,
+               EXISTS (SELECT 1 FROM pg_policies p
+                        WHERE p.tablename = c.relname AND p.policyname = 'tenant_isolation')
+          FROM pg_class c
+          JOIN pg_attribute a ON a.attrelid = c.oid AND a.attname = 'tenant_id'
+          JOIN pg_namespace n ON n.oid = c.relnamespace AND n.nspname = 'public'
+         WHERE c.relkind = 'r'
+        """
+    )
+    assert len(rows) >= 10
+    missing = [name for name, rls, policy in rows if not (rls and policy)]
+    assert missing == [], f"tabelas sem RLS: {missing}"
