@@ -19,7 +19,7 @@ WidgetType = Literal[
     "my_access",
 ]
 STAFF_ONLY: frozenset[str] = frozenset(
-    {"tickets_overview", "tickets_sla", "my_queue", "inventory", "payables", "access"}
+    {"tickets_overview", "tickets_sla", "my_queue", "inventory", "access"}
 )
 MAX_WIDGETS = 24
 MAX_DASHBOARDS = 10

@@ -7,6 +7,8 @@ describe('layout dos painéis', () => {
     expect(staff[0].type).toBe('tickets_overview')
     expect(new Set(staff.map((w) => w.id)).size).toBe(staff.length)
     expect(defaultWidgets(false).map((w) => w.type)).not.toContain('payables')
+    expect(defaultWidgets(true).map((w) => w.type)).not.toContain('payables')
+    expect(defaultWidgets(true, true).map((w) => w.type)).toContain('payables')
   })
 
   it('move widgets sem perder nenhum', () => {

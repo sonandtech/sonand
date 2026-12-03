@@ -52,6 +52,7 @@ type Item = {
 
 const staff = (u: User) => isStaff(u)
 const admin = (u: User) => u.role === 'admin'
+const payables = (u: User) => !!u.can_payables
 
 const GROUPS: { label: string; items: Item[] }[] = [
   {
@@ -74,7 +75,7 @@ const GROUPS: { label: string; items: Item[] }[] = [
   },
   {
     label: 'Financeiro',
-    items: [{ to: '/contas', label: 'Contas a Pagar', icon: Receipt, anim: 'group-hover/item:animate-nudge', show: staff }],
+    items: [{ to: '/contas', label: 'Contas a Pagar', icon: Receipt, anim: 'group-hover/item:animate-nudge', show: payables }],
   },
   {
     label: 'Administração',

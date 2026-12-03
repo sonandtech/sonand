@@ -2,6 +2,7 @@ from fastapi import HTTPException, status
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.modules.contas.access import can_access as can_access_payables
 from app.modules.dashboards.models import Dashboard
 from app.modules.dashboards.schemas import (
     MAX_DASHBOARDS,
@@ -13,12 +14,15 @@ from app.modules.dashboards.schemas import (
 from app.modules.users.models import User
 
 
-def _check_widgets(widgets: list[Widget], user: User) -> list[dict]:
+async def _check_widgets(db: AsyncSession, widgets: list[Widget], user: User) -> list[dict]:
     if not user.is_staff and (blocked := {w.type for w in widgets} & STAFF_ONLY):
         raise HTTPException(
             status.HTTP_403_FORBIDDEN,
             f"Widgets disponíveis só para a TI: {', '.join(sorted(blocked))}",
         )
+    if any(w.type == "payables" for w in widgets) and not await can_access_payables(db, user):
+        # acesso retirado depois de montar o painel: o widget sai sem travar a edição
+        widgets = [w for w in widgets if w.type != "payables"]
     return [w.model_dump(exclude_none=True) for w in widgets]
 
 
@@ -45,7 +49,10 @@ async def create(db: AsyncSession, data: DashboardIn, user: User) -> Dashboard:
             status.HTTP_409_CONFLICT, f"Limite de {MAX_DASHBOARDS} painéis por pessoa"
         )
     d = Dashboard(
-        user_id=user.id, name=data.name, widgets=_check_widgets(data.widgets, user), position=count
+        user_id=user.id,
+        name=data.name,
+        widgets=await _check_widgets(db, data.widgets, user),
+        position=count,
     )
     db.add(d)
     await db.commit()
@@ -60,7 +67,7 @@ async def update(
     if data.name is not None:
         d.name = data.name
     if data.widgets is not None:
-        d.widgets = _check_widgets(data.widgets, user)
+        d.widgets = await _check_widgets(db, data.widgets, user)
     if data.position is not None:
         d.position = data.position
     await db.commit()

@@ -69,3 +69,20 @@ export function useSaveSettings() {
     onSuccess: done,
   })
 }
+
+export interface PayablesAccess {
+  user_ids: number[]
+  department_ids: number[]
+}
+
+/** Quem, além dos admins, abre Contas a Pagar (só o admin consulta e altera). */
+export const usePayablesAccess = () =>
+  useQuery({ queryKey: ['payables', 'access'], queryFn: () => api<PayablesAccess>('/payables/access') })
+
+export function useSavePayablesAccess() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (data: PayablesAccess) => api<PayablesAccess>('/payables/access', { method: 'PUT', json: data }),
+    onSuccess: (data) => qc.setQueryData(['payables', 'access'], data),
+  })
+}

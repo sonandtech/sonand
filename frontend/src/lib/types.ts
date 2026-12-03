@@ -13,6 +13,8 @@ export interface User extends UserRef {
   has_password: boolean
   microsoft: boolean
   created_at: string
+  /** Só em /auth/me: pode abrir Contas a Pagar (admin ou liberado pelo admin). */
+  can_payables?: boolean
 }
 
 /** Resposta de criação/reenvio de convite. */

@@ -6,15 +6,17 @@ from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from fastapi.responses import StreamingResponse
 
 from app.core.config import get_settings
-from app.core.security import AdminUser, StaffUser
+from app.core.security import AdminUser
 from app.core.storage import Storage, get_storage
 from app.core.tenancy import CurrentTenant, TenantDB
-from app.modules.contas import service
+from app.modules.contas import access, service
+from app.modules.contas.access import PayablesUser
 from app.modules.contas.models import BillStatus
 from app.modules.contas.schemas import (
     BillIn,
     BillOut,
     BillUpdate,
+    PayablesAccess,
     PayablesSummary,
     SettingsIn,
     SettingsOut,
@@ -22,20 +24,21 @@ from app.modules.contas.schemas import (
 )
 from app.modules.tickets.service import read_uploads
 
-# Contas a Pagar é da equipe de TI (ti/admin); a caixa de e-mail só o admin configura.
+# Contas a Pagar: só admin e quem o admin liberou (pessoa ou setor); a caixa e o acesso,
+# só o admin configura.
 router = APIRouter(prefix="/api/payables", tags=["contas"])
 Store = Annotated[Storage, Depends(get_storage)]
 
 
 @router.get("/summary", response_model=PayablesSummary)
-async def summary(db: TenantDB, _: StaffUser):
+async def summary(db: TenantDB, _: PayablesUser):
     return await service.summary(db)
 
 
 @router.get("/bills", response_model=list[BillOut])
 async def list_bills(
     db: TenantDB,
-    _: StaffUser,
+    _: PayablesUser,
     status: Annotated[list[BillStatus] | None, Query()] = None,
     overdue: bool = False,
     due_from: date | None = None,
@@ -49,13 +52,13 @@ async def list_bills(
 
 
 @router.post("/bills", response_model=BillOut, status_code=201)
-async def create_bill(data: BillIn, db: TenantDB, user: StaffUser):
+async def create_bill(data: BillIn, db: TenantDB, user: PayablesUser):
     return service.to_out(await service.create_manual(db, data, user))
 
 
 @router.post("/bills/import", response_model=BillOut, status_code=201)
 async def import_bill(
-    db: TenantDB, storage: Store, user: StaffUser, file: Annotated[UploadFile, File()]
+    db: TenantDB, storage: Store, user: PayablesUser, file: Annotated[UploadFile, File()]
 ):
     files = await read_uploads([file])
     if not files:
@@ -66,18 +69,18 @@ async def import_bill(
 
 
 @router.get("/bills/{bill_id}", response_model=BillOut)
-async def get_bill(bill_id: int, db: TenantDB, _: StaffUser):
+async def get_bill(bill_id: int, db: TenantDB, _: PayablesUser):
     return service.to_out(await service.get_bill(db, bill_id))
 
 
 @router.patch("/bills/{bill_id}", response_model=BillOut)
-async def update_bill(bill_id: int, data: BillUpdate, db: TenantDB, user: StaffUser):
+async def update_bill(bill_id: int, data: BillUpdate, db: TenantDB, user: PayablesUser):
     bill = await service.get_bill(db, bill_id)
     return service.to_out(await service.update_bill(db, bill, data, user))
 
 
 @router.get("/bills/{bill_id}/file")
-async def download_file(bill_id: int, db: TenantDB, storage: Store, _: StaffUser):
+async def download_file(bill_id: int, db: TenantDB, storage: Store, _: PayablesUser):
     bill = await service.get_bill(db, bill_id)
     if not bill.file_key:
         raise HTTPException(404, "Conta sem arquivo")
@@ -101,7 +104,7 @@ def _settings_out(row, tenant) -> SettingsOut:
 
 
 @router.get("/settings", response_model=SettingsOut)
-async def get_settings_(db: TenantDB, tenant: CurrentTenant, _: StaffUser):
+async def get_settings_(db: TenantDB, tenant: CurrentTenant, _: PayablesUser):
     row = await service.get_settings_row(db)
     await db.commit()
     return _settings_out(row, tenant)
@@ -113,5 +116,15 @@ async def put_settings(data: SettingsIn, db: TenantDB, tenant: CurrentTenant, _:
 
 
 @router.post("/sync", response_model=SyncResult)
-async def sync(db: TenantDB, storage: Store, _: StaffUser):
+async def sync(db: TenantDB, storage: Store, _: PayablesUser):
     return await service.sync(db, storage)
+
+
+@router.get("/access", response_model=PayablesAccess)
+async def get_access(db: TenantDB, _: AdminUser):
+    return await access.get_access(db)
+
+
+@router.put("/access", response_model=PayablesAccess)
+async def put_access(data: PayablesAccess, db: TenantDB, _: AdminUser):
+    return await access.set_access(db, data)

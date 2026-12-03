@@ -88,7 +88,7 @@ Campos do chamado: número sequencial legível por empresa (ex. SON-0001, prefix
 - Todo chamado tem `department_id`. Ao abrir: setor escolhido; com um só setor ativo, ele é automático. Empresa nova nasce com o setor "TI" (`ensure_default` em `provision_tenant`).
 - Regra única em `departments/service.py`: `scope_for(db, user)` → `Scope.sees(ticket)` (ver) / `Scope.handles(ticket)` (gerenciar). Admin = todos; funcionário = só os próprios. Lista, detalhe, anexos internos, contadores, estatísticas e métricas passam por ela.
 - Responsável só entre quem atende o setor (`handlers`); transferir (`PATCH department_id`) gera evento `department_changed`, avisa a equipe nova e tira o responsável que não atende o setor novo.
-- E-mail de chamado novo vai para membros do setor + admins. Estoque, Acessos e Contas continuam valendo para toda a equipe (não são por setor).
+- E-mail de chamado novo vai para membros do setor + admins. Estoque e Acessos continuam valendo para toda a equipe (não são por setor).
 
 ## Módulo 2 — Estoque
 
@@ -110,6 +110,7 @@ Campos do chamado: número sequencial legível por empresa (ex. SON-0001, prefix
 - Fluxo: `to_review` → `open` → `paid` (estorno volta a `open`); `canceled` reabre para `open`. Aprovar/pagar exige valor e vencimento. "Vencida" é derivada (pendente com vencimento < hoje em SP).
 - Importação idempotente por `email_message_id`; e-mail sem PDF e sem linha digitável é ignorado; mesma linha digitável em outra conta ativa vira aviso de duplicata.
 - `boleto.py` (DV mód. 10/11, fator de vencimento com reinício em 22/02/2025, arrecadação 48 dígitos) e `extraction.py` são lógica pura com testes próprios (`test_boleto.py`).
+- **Acesso restrito** (`contas/access.py`): admin sempre; os demais só se o admin liberar a pessoa (`payables_access_users`, qualquer perfil) ou um setor dela (`payables_access_departments`). Todas as rotas `/api/payables` usam `PayablesUser` (403 sem liberação); `/auth/me` e o login devolvem `can_payables` para o menu. O widget de contas sai do painel de quem não tem acesso.
 - Caixa por empresa em `payables_settings` (admin configura). `PAYABLES_INTEGRATION=simulated` traz boletos de exemplo (`demo.py`).
 
 ## Dashboards

@@ -22,6 +22,12 @@ class UserOut(UserRef):
     created_at: datetime
 
 
+class MeOut(UserOut):
+    """Usuário logado + o que ele pode abrir (para montar o menu)."""
+
+    can_payables: bool = False
+
+
 class UserUpdate(BaseModel):
     role: Role | None = None
     is_active: bool | None = None
@@ -71,7 +77,7 @@ class ChangePasswordIn(BaseModel):
 class TokenOut(BaseModel):
     access_token: str
     token_type: str = "bearer"
-    user: UserOut
+    user: MeOut
 
 
 class TenantInfo(BaseModel):

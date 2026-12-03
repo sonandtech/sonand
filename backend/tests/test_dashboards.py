@@ -5,7 +5,7 @@ from tests.conftest import owner_sql
 TRIO = [
     {"id": "a", "type": "tickets_overview", "size": "l"},
     {"id": "b", "type": "tickets_trend", "size": "m", "period": 30},
-    {"id": "c", "type": "payables", "size": "s"},
+    {"id": "c", "type": "inventory", "size": "s"},
 ]
 
 
@@ -15,7 +15,7 @@ async def test_create_list_update_delete(carla):
     assert r.status_code == 201, r.text
     d = r.json()
     assert d["name"] == "Meu painel"
-    assert [w["type"] for w in d["widgets"]] == ["tickets_overview", "tickets_trend", "payables"]
+    assert [w["type"] for w in d["widgets"]] == ["tickets_overview", "tickets_trend", "inventory"]
     assert d["widgets"][1]["period"] == 30
 
     second = (await carla.post("/api/dashboards", json={"name": "Financeiro"})).json()
@@ -60,7 +60,7 @@ async def test_validation(carla):
 
 
 async def test_employee_only_gets_own_widgets(ana, carla):
-    staff_only = {"name": "x", "widgets": [{"id": "a", "type": "payables"}]}
+    staff_only = {"name": "x", "widgets": [{"id": "a", "type": "inventory"}]}
     assert (await ana.post("/api/dashboards", json=staff_only)).status_code == 403
     ok = {
         "name": "Meus chamados",

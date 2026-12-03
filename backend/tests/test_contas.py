@@ -3,12 +3,25 @@
 from datetime import timedelta
 from decimal import Decimal
 
+import pytest
+
 from app.core.db import utcnow
 from app.modules.contas import service
 from app.modules.contas.demo import boleto_pdf, minimal_pdf
 from app.modules.contas.mailbox import IncomingMessage
 from app.modules.users.models import Role
 from tests.conftest import Api, make_user, owner_sql
+
+
+@pytest.fixture
+async def carla(acme):
+    """Pessoa da equipe com Contas a Pagar liberado pelo admin."""
+    user = await make_user(acme, "Carla", Role.ti)
+    await owner_sql(
+        "INSERT INTO payables_access_users (tenant_id, user_id) VALUES (:t, :u)",
+        {"t": acme.id, "u": user.id},
+    )
+    return Api(user, acme)
 
 
 def _pdf(amount="899.90", days=6, seq=1, supplier="Conecta Fibra Telecom Ltda"):

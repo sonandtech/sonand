@@ -14,6 +14,7 @@ import {
   RefreshCw,
   Search,
   Settings2,
+  ShieldCheck,
   Wallet,
   X,
 } from 'lucide-react'
@@ -27,6 +28,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { useCurrentUser } from '@/lib/auth'
 import { cn } from '@/lib/utils'
+import { AccessCard } from './AccessCard'
 import { useBills, useImportBill, usePayablesSettings, usePayablesSummary, useSync } from './api'
 import { BillForm } from './BillForm'
 import { formatBRL, formatDay, statusOf } from './format'
@@ -50,7 +52,8 @@ export function PayablesListPage() {
   const [params, setParams] = useSearchParams()
   const view = VIEWS.find((v) => v.key === params.get('ver')) ?? VIEWS[0]
   const [search, setSearch] = useState(params.get('q') ?? '')
-  const [panel, setPanel] = useState<'new' | 'mailbox' | null>(null)
+  const [panel, setPanel] = useState<'new' | 'mailbox' | 'access' | null>(null)
+  const admin = user.role === 'admin'
   const q = params.get('q') ?? undefined
   const filters = useMemo(() => ({ ...view.filters, q }), [view, q])
   const { data: bills, isLoading } = useBills(filters)
@@ -99,9 +102,14 @@ export function PayablesListPage() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-3xl font-semibold">Contas a Pagar</h1>
-          <p className="text-sm text-muted-foreground">Boletos e faturas da TI, lidos da caixa de e-mail.</p>
+          <p className="text-sm text-muted-foreground">Boletos e faturas lidos da caixa de e-mail. Visível só para quem o admin liberar.</p>
         </div>
         <div className="flex flex-wrap gap-2">
+          {admin && (
+            <Button variant="outline" onClick={() => setPanel(panel === 'access' ? null : 'access')} aria-pressed={panel === 'access'}>
+              <ShieldCheck /> Quem acessa
+            </Button>
+          )}
           <Button variant="outline" onClick={() => setPanel(panel === 'mailbox' ? null : 'mailbox')} aria-pressed={panel === 'mailbox'}>
             <Settings2 /> Caixa de e-mail
           </Button>
@@ -128,7 +136,8 @@ export function PayablesListPage() {
         </div>
       )}
 
-      {panel === 'mailbox' && settings && <MailboxCard settings={settings} admin={user.role === 'admin'} />}
+      {panel === 'access' && admin && <AccessCard />}
+      {panel === 'mailbox' && settings && <MailboxCard settings={settings} admin={admin} />}
       {panel === 'new' && (
         <Card>
           <CardHeader>

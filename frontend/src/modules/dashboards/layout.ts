@@ -1,8 +1,8 @@
 import type { Widget, WidgetType } from './types'
 
 /** Painel inicial de quem ainda não personalizou nada. */
-export function defaultWidgets(staff: boolean): Widget[] {
-  const list: Omit<Widget, 'id'>[] = staff
+export function defaultWidgets(staff: boolean, payables = false): Widget[] {
+  const base: Omit<Widget, 'id'>[] = staff
     ? [
         { type: 'tickets_overview', size: 'l' },
         { type: 'tickets_trend', size: 'm', period: 30 },
@@ -17,7 +17,10 @@ export function defaultWidgets(staff: boolean): Widget[] {
         { type: 'recent_tickets', size: 'm' },
         { type: 'my_access', size: 's' },
         { type: 'tickets_trend', size: 'l', period: 90 },
+        { type: 'payables', size: 's' },
       ]
+  // Contas a Pagar só para quem o admin liberou
+  const list = payables ? base : base.filter((w) => w.type !== 'payables')
   return list.map((w, i) => ({ ...w, id: `w${i + 1}` }))
 }
 

@@ -9,7 +9,7 @@ import { useCurrentUser } from '@/lib/auth'
 import { isStaff } from '@/lib/types'
 import { cn } from '@/lib/utils'
 import { useCreateDashboard, useDashboards, useDeleteDashboard, useUpdateDashboard } from './api'
-import { SIZE_LABEL, WIDGETS, WIDGET_TYPES, type WidgetInfo } from './catalog'
+import { canUseWidget, SIZE_LABEL, WIDGETS, WIDGET_TYPES, type WidgetInfo } from './catalog'
 import { addWidget, defaultWidgets, moveWidget } from './layout'
 import type { Dashboard, Period, Widget, WidgetSize, WidgetType } from './types'
 import {
@@ -46,7 +46,7 @@ export function DashboardsPage() {
 
   const boards: Dashboard[] = data?.length
     ? data
-    : [{ id: DRAFT_ID, name: 'Meu painel', widgets: defaultWidgets(staff), position: 0, updated_at: '' }]
+    : [{ id: DRAFT_ID, name: 'Meu painel', widgets: defaultWidgets(staff, !!user.can_payables), position: 0, updated_at: '' }]
   const [selected, setSelected] = useState<number | null>(null)
   const current = boards.find((b) => b.id === selected) ?? boards[0]
 
@@ -143,7 +143,7 @@ export function DashboardsPage() {
         <div className="flex flex-wrap gap-2">
           {editing ? (
             <>
-              <AddWidgetButton staff={staff} widgets={widgets} onAdd={add} />
+              <AddWidgetButton allowed={(t) => canUseWidget(t, user)} widgets={widgets} onAdd={add} />
               <Button variant="ghost" onClick={() => setDraft(null)} disabled={saving}>
                 Cancelar
               </Button>
@@ -220,7 +220,7 @@ export function DashboardsPage() {
           <p className="font-medium text-heading">Painel vazio</p>
           <p className="max-w-sm text-sm text-muted-foreground">Adicione widgets de chamados, estoque, acessos ou contas para acompanhar o que importa.</p>
           {editing ? (
-            <AddWidgetButton staff={staff} widgets={widgets} onAdd={add} />
+            <AddWidgetButton allowed={(t) => canUseWidget(t, user)} widgets={widgets} onAdd={add} />
           ) : (
             <Button onClick={() => setDraft({ name: current.name, widgets: [] })}>
               <Plus /> Adicionar widgets
@@ -234,7 +234,7 @@ export function DashboardsPage() {
         >
           {widgets.map((w, i) => {
             const info = WIDGETS[w.type]
-            if (info.staffOnly && !staff) return null
+            if (!canUseWidget(w.type, user)) return null
             return (
               <WidgetCard
                 key={w.id}
@@ -418,9 +418,9 @@ function WidgetBody({ widget, table }: { widget: Widget; table: boolean }) {
   }
 }
 
-function AddWidgetButton({ staff, widgets, onAdd }: { staff: boolean; widgets: Widget[]; onAdd: (t: WidgetType) => void }) {
+function AddWidgetButton({ allowed, widgets, onAdd }: { allowed: (t: WidgetType) => boolean; widgets: Widget[]; onAdd: (t: WidgetType) => void }) {
   const [open, setOpen] = useState(false)
-  const available = WIDGET_TYPES.filter((t) => staff || !WIDGETS[t].staffOnly)
+  const available = WIDGET_TYPES.filter(allowed)
   const groups = [...new Set(available.map((t) => WIDGETS[t].group))]
   const full = widgets.length >= 24
   return (

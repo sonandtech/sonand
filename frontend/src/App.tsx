@@ -27,6 +27,11 @@ function AdminOnly({ children }: { children: ReactNode }) {
   return user?.role === 'admin' ? children : <Navigate to="/tickets" replace />
 }
 
+function PayablesOnly({ children }: { children: ReactNode }) {
+  const { user } = useAuth()
+  return user?.can_payables ? children : <Navigate to="/tickets" replace />
+}
+
 function StaffOnly({ children }: { children: ReactNode }) {
   const { user } = useAuth()
   return isStaff(user) ? children : <Navigate to="/tickets" replace />
@@ -90,17 +95,17 @@ export function App() {
           <Route
             path="contas"
             element={
-              <StaffOnly>
+              <PayablesOnly>
                 <PayablesListPage />
-              </StaffOnly>
+              </PayablesOnly>
             }
           />
           <Route
             path="contas/:id"
             element={
-              <StaffOnly>
+              <PayablesOnly>
                 <BillPage />
-              </StaffOnly>
+              </PayablesOnly>
             }
           />
           <Route

@@ -107,3 +107,10 @@ class SyncResult(BaseModel):
     imported: int
     skipped: int
     error: str | None = None
+
+
+class PayablesAccess(BaseModel):
+    """Pessoas e setores liberados para Contas a Pagar (admin sempre tem acesso)."""
+
+    user_ids: list[int] = Field(default_factory=list, max_length=500)
+    department_ids: list[int] = Field(default_factory=list, max_length=200)

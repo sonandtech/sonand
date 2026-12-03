@@ -12,6 +12,7 @@ import {
   TrendingUp,
   type LucideIcon,
 } from 'lucide-react'
+import { isStaff, type User } from '@/lib/types'
 import type { WidgetSize, WidgetType } from './types'
 
 export interface WidgetInfo {
@@ -21,6 +22,8 @@ export interface WidgetInfo {
   /** animação do ícone no hover */
   anim: string
   staffOnly?: boolean
+  /** depende da liberação de Contas a Pagar (admin define quem vê) */
+  payables?: boolean
   size: WidgetSize
   /** aceita período (7/30/90 dias) */
   period?: boolean
@@ -116,7 +119,7 @@ export const WIDGETS: Record<WidgetType, WidgetInfo> = {
     description: 'Vencidas, a vencer e a conferir.',
     icon: Receipt,
     anim: 'group-hover:animate-nudge',
-    staffOnly: true,
+    payables: true,
     size: 's',
     group: 'Financeiro',
   },
@@ -133,3 +136,11 @@ export const WIDGETS: Record<WidgetType, WidgetInfo> = {
 export const WIDGET_TYPES = Object.keys(WIDGETS) as WidgetType[]
 
 export const SIZE_LABEL: Record<WidgetSize, string> = { s: 'Pequeno', m: 'Médio', l: 'Largura toda' }
+
+/** O widget pode aparecer para esta pessoa? (a API recusa os demais) */
+export function canUseWidget(type: WidgetType, user: Pick<User, 'role' | 'can_payables'>): boolean {
+  const info = WIDGETS[type]
+  if (info.staffOnly && !isStaff(user)) return false
+  if (info.payables && !user.can_payables) return false
+  return true
+}

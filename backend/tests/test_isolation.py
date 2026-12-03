@@ -88,6 +88,17 @@ async def test_departments_are_isolated(acme, globex):
     assert r.status_code == 400
 
 
+async def test_payables_access_is_isolated(acme, globex):
+    carla = Api(await make_user(acme, "Carla", Role.ti), acme)
+    g = Api(await make_user(globex, "Gil", Role.admin), globex)
+    # pessoa de outra empresa não entra na lista
+    r = await g.put("/api/payables/access", json={"user_ids": [carla.user.id]})
+    assert r.status_code == 400
+    a = Api(await make_user(acme, "Root", Role.admin), acme)
+    await a.put("/api/payables/access", json={"user_ids": [carla.user.id]})
+    assert (await g.get("/api/payables/access")).json()["user_ids"] == []
+
+
 async def test_token_is_bound_to_its_company(acme, globex):
     a, _ = await _pair(acme, globex)
     token = create_token(sub=a.user.id, aud="tenant", tid=acme.id, settings=get_settings())

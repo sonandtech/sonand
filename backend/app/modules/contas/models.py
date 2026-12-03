@@ -79,3 +79,24 @@ class PayablesSettings(TenantScoped, Base):
     last_sync_at: Mapped[datetime | None]
     last_sync_error: Mapped[str | None] = mapped_column(Text)
     last_sync_imported: Mapped[int] = mapped_column(default=0)
+
+
+# ---------------------------------------------------------------- quem acessa
+# Contas a Pagar é restrito: admin sempre; demais só se o admin liberar a pessoa
+# ou um setor dela (regra em `contas/access.py`).
+
+
+class PayablesAccessUser(TenantScoped, Base):
+    __tablename__ = "payables_access_users"
+
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+
+
+class PayablesAccessDepartment(TenantScoped, Base):
+    __tablename__ = "payables_access_departments"
+
+    department_id: Mapped[int] = mapped_column(
+        ForeignKey("departments.id", ondelete="CASCADE"), primary_key=True
+    )

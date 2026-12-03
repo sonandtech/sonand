@@ -1,6 +1,7 @@
 from typing import Annotated
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request, status
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings, get_settings
 from app.core.security import (
@@ -12,6 +13,7 @@ from app.core.security import (
 )
 from app.core.tenancy import CurrentTenant, TenantDB, get_tenant_any_status
 from app.core.urls import tenant_url
+from app.modules.contas.access import can_access as can_access_payables
 from app.modules.notifications.templates import send_invite
 from app.modules.platform.models import Tenant
 from app.modules.users import service
@@ -22,6 +24,7 @@ from app.modules.users.schemas import (
     DevLoginIn,
     InviteInfo,
     InviteOut,
+    MeOut,
     MicrosoftLoginIn,
     PasswordLoginIn,
     SeatsOut,
@@ -40,12 +43,19 @@ users_router = APIRouter(prefix="/api/users", tags=["users"])
 Cfg = Annotated[Settings, Depends(get_settings)]
 
 
-def _token(user: User, tenant: Tenant, settings: Settings) -> TokenOut:
+async def _me(db: AsyncSession, user: User) -> MeOut:
+    """Usuário + permissões que montam o menu (iguais no login e em /me)."""
+    out = MeOut.model_validate(user)
+    out.can_payables = await can_access_payables(db, user)
+    return out
+
+
+async def _token(db: AsyncSession, user: User, tenant: Tenant, settings: Settings) -> TokenOut:
     return TokenOut(
         access_token=create_token(
             sub=user.id, aud="tenant", tid=tenant.id, sv=user.session_version, settings=settings
         ),
-        user=UserOut.model_validate(user),
+        user=await _me(db, user),
     )
 
 
@@ -68,7 +78,7 @@ async def tenant_info(
 @auth_router.post("/login", response_model=TokenOut)
 async def login(data: PasswordLoginIn, tenant: CurrentTenant, db: TenantDB, settings: Cfg):
     user = await service.login_password(db, email=data.email, password=data.password)
-    return _token(user, tenant, settings)
+    return await _token(db, user, tenant, settings)
 
 
 @auth_router.post("/microsoft", response_model=TokenOut)
@@ -77,7 +87,7 @@ async def login_microsoft(
 ):
     claims = validate_microsoft_token(data.access_token, settings)
     user = await service.login_microsoft(db, tenant, claims)
-    return _token(user, tenant, settings)
+    return await _token(db, user, tenant, settings)
 
 
 def _ensure_dev(settings: Settings) -> None:
@@ -97,7 +107,7 @@ async def dev_login(data: DevLoginIn, tenant: CurrentTenant, db: TenantDB, setti
     user = await service.get_user(db, data.user_id)
     if user is None or not user.is_active:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Usuário não encontrado")
-    return _token(user, tenant, settings)
+    return await _token(db, user, tenant, settings)
 
 
 @auth_router.get("/invite/{token}", response_model=InviteInfo)
@@ -111,12 +121,12 @@ async def accept_invite(
     token: str, data: AcceptInviteIn, tenant: CurrentTenant, db: TenantDB, settings: Cfg
 ):
     user = await service.accept_invite(db, token, name=data.name, password=data.password)
-    return _token(user, tenant, settings)
+    return await _token(db, user, tenant, settings)
 
 
-@auth_router.get("/me", response_model=UserOut)
-async def me(user: CurrentUser):
-    return user
+@auth_router.get("/me", response_model=MeOut)
+async def me(user: CurrentUser, db: TenantDB):
+    return await _me(db, user)
 
 
 @auth_router.post("/password", response_model=TokenOut)
@@ -127,7 +137,7 @@ async def change_password(
     user = await service.change_password(
         db, user, current=data.current_password, new=data.new_password
     )
-    return _token(user, tenant, settings)
+    return await _token(db, user, tenant, settings)
 
 
 @auth_router.post("/logout-all", status_code=204)
