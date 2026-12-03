@@ -58,7 +58,7 @@ function NavItem({
 
 export function AppLayout() {
   const user = useCurrentUser()
-  const { logout } = useAuth()
+  const { logout, tenant } = useAuth()
   const [open, setOpen] = useState(false)
   const location = useLocation()
   const [lastPath, setLastPath] = useState(location.pathname)
@@ -105,7 +105,7 @@ export function AppLayout() {
           <Button variant="ghost" size="icon" className="lg:hidden" onClick={() => setOpen((o) => !o)} aria-label="Abrir menu">
             {open ? <X /> : <Menu />}
           </Button>
-          <div className="flex-1" />
+          <div className="min-w-0 flex-1 truncate text-sm font-medium text-muted-foreground">{tenant?.name}</div>
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <button className="flex items-center gap-2.5 rounded-md px-2 py-1.5 text-left hover:bg-accent">

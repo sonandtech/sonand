@@ -1,7 +1,22 @@
+from datetime import timedelta
+
+from fastapi import HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import get_settings
+from app.core.db import utcnow
+from app.core.passwords import (
+    check_password_policy,
+    hash_password,
+    new_token,
+    token_hash,
+    verify_password,
+)
+from app.modules.platform.models import Tenant
 from app.modules.users.models import Role, User
+
+INVALID_LOGIN = "E-mail ou senha inválidos"
 
 
 async def get_user(db: AsyncSession, user_id: int) -> User | None:
@@ -31,22 +46,121 @@ async def update_user(
     return user
 
 
-async def upsert_oidc_user(
-    db: AsyncSession, *, external_id: str, email: str, name: str, role: Role | None
-) -> User:
-    user = await db.scalar(select(User).where(User.external_id == external_id))
+# ---------------------------------------------------------------- convites
+
+
+def _issue_invite(user: User) -> str:
+    raw, hashed = new_token()
+    user.invite_token_hash = hashed
+    user.invite_expires_at = utcnow() + timedelta(hours=get_settings().invite_ttl_hours)
+    return raw
+
+
+async def invite_user(db: AsyncSession, *, email: str, name: str, role: Role) -> tuple[User, str]:
+    email = email.lower()
+    if await db.scalar(select(User).where(User.email == email)):
+        raise HTTPException(status.HTTP_409_CONFLICT, "Já existe um usuário com este e-mail")
+    user = User(email=email, name=name.strip(), role=role)
+    raw = _issue_invite(user)
+    db.add(user)
+    await db.commit()
+    await db.refresh(user)
+    return user, raw
+
+
+async def reissue_invite(db: AsyncSession, user: User) -> str:
+    """Novo link de convite ou de redefinição de senha (invalida o anterior)."""
+    raw = _issue_invite(user)
+    await db.commit()
+    await db.refresh(user)
+    return raw
+
+
+async def find_by_invite(db: AsyncSession, raw: str) -> User:
+    user = await db.scalar(select(User).where(User.invite_token_hash == token_hash(raw)))
+    if (
+        user is None
+        or not user.is_active
+        or user.invite_expires_at is None
+        or user.invite_expires_at < utcnow()
+    ):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Convite inválido ou expirado")
+    return user
+
+
+async def accept_invite(db: AsyncSession, raw: str, *, name: str, password: str) -> User:
+    user = await find_by_invite(db, raw)
+    if problem := check_password_policy(password):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, problem)
+    user.name = name.strip() or user.name
+    user.password_hash = hash_password(password)
+    user.invite_token_hash = None
+    user.invite_expires_at = None
+    user.failed_logins = 0
+    user.locked_until = None
+    await db.commit()
+    await db.refresh(user)
+    return user
+
+
+# ---------------------------------------------------------------- login
+
+
+async def login_password(db: AsyncSession, *, email: str, password: str) -> User:
+    settings = get_settings()
+    user = await db.scalar(select(User).where(User.email == email.lower()))
+    now = utcnow()
+    if user is not None and user.locked_until and user.locked_until > now:
+        raise HTTPException(
+            status.HTTP_429_TOO_MANY_REQUESTS,
+            "Muitas tentativas. Tente novamente em alguns minutos.",
+        )
+    ok = verify_password(password, user.password_hash if user else None)
+    if user is None or not ok or not user.is_active:
+        if user is not None and not ok:
+            user.failed_logins += 1
+            if user.failed_logins >= settings.max_failed_logins:
+                user.locked_until = now + timedelta(minutes=settings.lockout_minutes)
+                user.failed_logins = 0
+            await db.commit()
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, INVALID_LOGIN)
+    if user.failed_logins or user.locked_until:
+        user.failed_logins = 0
+        user.locked_until = None
+        await db.commit()
+    return user
+
+
+async def login_microsoft(db: AsyncSession, tenant: Tenant, claims: dict) -> User:
+    """Entra ID: o diretório (tid) do token precisa ser o vinculado à empresa."""
+    if not tenant.entra_tenant_id or claims["tid"] != tenant.entra_tenant_id:
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN, "Sua conta Microsoft não pertence a esta empresa"
+        )
+    email = (
+        claims.get("preferred_username") or claims.get("email") or claims.get("upn") or ""
+    ).lower()
+    user = await db.scalar(select(User).where(User.external_id == claims["oid"]))
     if user is None and email:
-        # Usuário pré-cadastrado por e-mail (ex.: admin inicial) é vinculado no 1º login.
+        # usuário convidado por e-mail é vinculado à conta Microsoft no 1º login
         user = await db.scalar(select(User).where(User.email == email))
     if user is None:
-        user = User(email=email, name=name, role=role or Role.funcionario)
+        user = User(
+            email=email, name=claims.get("name") or email, role=Role.funcionario, is_active=True
+        )
         db.add(user)
-    user.external_id = external_id
-    user.name = name or user.name
-    if email:
-        user.email = email
-    if role is not None:
-        user.role = role
+    if not user.is_active:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Usuário desativado")
+    user.external_id = claims["oid"]
+    user.name = claims.get("name") or user.name
+    user.invite_token_hash = None
+    user.invite_expires_at = None
+    # App roles do Entra ("ti", "admin") têm precedência; sem roles, vale o perfil salvo
+    roles = set(claims.get("roles", []))
+    if Role.admin.value in roles:
+        user.role = Role.admin
+    elif Role.ti.value in roles:
+        user.role = Role.ti
     await db.commit()
     await db.refresh(user)
     return user

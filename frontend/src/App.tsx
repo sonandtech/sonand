@@ -6,7 +6,9 @@ import { useAuth } from '@/lib/auth'
 import { isStaff } from '@/lib/types'
 import { SlaSettingsPage } from '@/modules/admin/SlaSettingsPage'
 import { UsersPage } from '@/modules/admin/UsersPage'
+import { AcceptInvitePage } from '@/modules/auth/AcceptInvitePage'
 import { LoginPage } from '@/modules/auth/LoginPage'
+import { NoTenantScreen, SuspendedScreen } from '@/modules/auth/StatusScreens'
 import { ComingSoonPage } from '@/modules/placeholder/ComingSoonPage'
 import { MetricsPage } from '@/modules/tickets/pages/MetricsPage'
 import { NewTicketPage } from '@/modules/tickets/pages/NewTicketPage'
@@ -24,7 +26,7 @@ function StaffOnly({ children }: { children: ReactNode }) {
 }
 
 export function App() {
-  const { status, error } = useAuth()
+  const { status, error, tenant } = useAuth()
 
   if (status === 'loading') {
     return (
@@ -36,11 +38,16 @@ export function App() {
   if (status === 'error') {
     return <div className="flex min-h-svh items-center justify-center p-6 text-center text-sm text-destructive">{error}</div>
   }
-  if (status === 'anonymous') return <LoginPage />
+  if (status === 'no-tenant') return <NoTenantScreen />
+  if (status === 'suspended') return <SuspendedScreen company={tenant?.name} />
 
   return (
     <BrowserRouter>
       <Routes>
+        <Route path="convite/:token" element={<AcceptInvitePage />} />
+        {status === 'anonymous' ? (
+          <Route path="*" element={<LoginPage />} />
+        ) : (
         <Route element={<AppLayout />}>
           <Route index element={<Navigate to="/tickets" replace />} />
           <Route path="tickets" element={<TicketsListPage />} />
@@ -84,6 +91,7 @@ export function App() {
           />
           <Route path="*" element={<Navigate to="/tickets" replace />} />
         </Route>
+        )}
       </Routes>
     </BrowserRouter>
   )

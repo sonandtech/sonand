@@ -7,7 +7,7 @@ from datetime import date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
 from fastapi import HTTPException, UploadFile, status
-from sqlalchemy import DateTime, Interval, Select, and_, case, func, literal, or_, select
+from sqlalchemy import DateTime, Interval, Select, and_, case, func, literal, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
@@ -23,6 +23,7 @@ from app.modules.tickets.models import (
     Status,
     Ticket,
     TicketAttachment,
+    TicketCounter,
     TicketEvent,
     TicketMessage,
 )
@@ -122,7 +123,7 @@ async def _store_files(
 ) -> list[str]:
     keys: list[str] = []
     for pf in files:
-        key = await storage.save(pf.data, prefix=f"tickets/{ticket.id}")
+        key = await storage.save(pf.data, prefix=f"t{ticket.tenant_id}/tickets/{ticket.id}")
         keys.append(key)
         db.add(
             TicketAttachment(
@@ -148,7 +149,7 @@ async def _cleanup(storage: Storage, keys: list[str]) -> None:
 
 
 async def get_calendar(db: AsyncSession) -> sla.Calendar:
-    st = await db.get(SlaSettings, 1)
+    st = await db.scalar(select(SlaSettings))  # RLS: a linha da empresa
     if st is None:
         return sla.Calendar()
     return sla.Calendar(
@@ -161,12 +162,12 @@ async def get_calendar(db: AsyncSession) -> sla.Calendar:
 
 
 async def get_policy(db: AsyncSession, priority: Priority) -> SlaPolicy | None:
-    return await db.get(SlaPolicy, priority)
+    return await db.scalar(select(SlaPolicy).where(SlaPolicy.priority == priority))
 
 
 async def get_sla_config(db: AsyncSession) -> SlaConfig:
     policies = (await db.scalars(select(SlaPolicy))).all()
-    st = await db.get(SlaSettings, 1)
+    st = await db.scalar(select(SlaSettings))  # RLS: a linha da empresa
     order = list(Priority)
     return SlaConfig.model_validate(
         {
@@ -183,15 +184,15 @@ async def get_sla_config(db: AsyncSession) -> SlaConfig:
 async def update_sla_config(db: AsyncSession, cfg: SlaConfig) -> SlaConfig:
     """Vale para chamados novos e mudanças de prioridade; prazos já calculados não mudam."""
     for pol in cfg.policies:
-        row = await db.get(SlaPolicy, pol.priority)
+        row = await get_policy(db, pol.priority)
         if row is None:
             row = SlaPolicy(priority=pol.priority)
             db.add(row)
         row.first_response_minutes = pol.first_response_minutes
         row.resolution_minutes = pol.resolution_minutes
-    st = await db.get(SlaSettings, 1)
+    st = await db.scalar(select(SlaSettings))  # RLS: a linha da empresa
     if st is None:
-        st = SlaSettings(id=1)
+        st = SlaSettings()
         db.add(st)
     st.business_start = cfg.business_start
     st.business_end = cfg.business_end
@@ -200,6 +201,30 @@ async def update_sla_config(db: AsyncSession, cfg: SlaConfig) -> SlaConfig:
     st.always_on = cfg.always_on
     await db.commit()
     return await get_sla_config(db)
+
+
+DEFAULT_POLICIES = {
+    Priority.high: (60, 480),
+    Priority.medium: (240, 1440),
+    Priority.low: (480, 2400),
+}
+
+
+async def provision_tenant(db: AsyncSession) -> None:
+    """Dados iniciais do módulo para uma empresa nova (sessão já no contexto dela)."""
+    db.add(TicketCounter(last_number=0))
+    for prio, (fr, res) in DEFAULT_POLICIES.items():
+        db.add(SlaPolicy(priority=prio, first_response_minutes=fr, resolution_minutes=res))
+    db.add(
+        SlaSettings(
+            business_start=time(8),
+            business_end=time(18),
+            workdays=[0, 1, 2, 3, 4],
+            holidays=[],
+            always_on=False,
+        )
+    )
+    await db.flush()
 
 
 def _sla_due_expr():
@@ -435,6 +460,20 @@ def _apply_status(
     db.add(_event(ticket, actor, EventType.status_changed, old, new))
 
 
+async def _next_number(db: AsyncSession) -> int:
+    """Próximo número da empresa (UPDATE atômico: seguro com chamados simultâneos)."""
+    number = await db.scalar(
+        update(TicketCounter)
+        .values(last_number=TicketCounter.last_number + 1)
+        .returning(TicketCounter.last_number)
+    )
+    if number is None:  # empresa sem contador (não deveria acontecer: criado com a empresa)
+        db.add(TicketCounter(last_number=1))
+        await db.flush()
+        number = 1
+    return number
+
+
 async def create_ticket(
     db: AsyncSession,
     storage: Storage,
@@ -451,6 +490,7 @@ async def create_ticket(
         raise _bad_request("Título e descrição são obrigatórios")
     now = utcnow()
     ticket = Ticket(
+        number=await _next_number(db),
         title=title[:200],
         description=description,
         category=category,

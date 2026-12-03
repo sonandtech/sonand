@@ -9,7 +9,15 @@ export interface UserRef {
 export interface User extends UserRef {
   role: Role
   is_active: boolean
+  status: 'active' | 'invited' | 'inactive'
   created_at: string
+}
+
+/** Resposta de criação/reenvio de convite. */
+export interface Invite {
+  user: User
+  invite_url: string
+  expires_at: string
 }
 
 export const ROLE_LABEL: Record<Role, string> = {

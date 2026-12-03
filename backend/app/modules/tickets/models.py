@@ -8,15 +8,17 @@ from sqlalchemy import (
     Enum,
     ForeignKey,
     Index,
-    Sequence,
+    PrimaryKeyConstraint,
     String,
     Text,
     Time,
+    UniqueConstraint,
     func,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from app.core.db import Base
+from app.core.db import Base, TenantScoped
+from app.modules.platform.models import Tenant
 from app.modules.users.models import User
 
 
@@ -54,12 +56,19 @@ def _enum(e: type[enum.Enum], name: str) -> Enum:
     return Enum(e, name=name, native_enum=False, length=30, create_constraint=True)
 
 
-ticket_number_seq = Sequence("ticket_number_seq", start=1)
+class TicketCounter(TenantScoped, Base):
+    """Numeração sequencial de chamados por empresa."""
+
+    __tablename__ = "ticket_counters"
+    __table_args__ = (PrimaryKeyConstraint("tenant_id", name="pk_ticket_counters"),)
+
+    last_number: Mapped[int] = mapped_column(BigInteger, default=0)
 
 
-class Ticket(Base):
+class Ticket(TenantScoped, Base):
     __tablename__ = "tickets"
     __table_args__ = (
+        UniqueConstraint("tenant_id", "number", name="uq_tickets_tenant_number"),
         Index("ix_tickets_status", "status"),
         Index("ix_tickets_requester_id", "requester_id"),
         Index("ix_tickets_assignee_id", "assignee_id"),
@@ -69,12 +78,7 @@ class Ticket(Base):
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    number: Mapped[int] = mapped_column(
-        BigInteger,
-        ticket_number_seq,
-        server_default=ticket_number_seq.next_value(),
-        unique=True,
-    )
+    number: Mapped[int] = mapped_column(BigInteger)
     title: Mapped[str] = mapped_column(String(200))
     description: Mapped[str] = mapped_column(Text)
     category: Mapped[Category] = mapped_column(_enum(Category, "ticket_category"))
@@ -103,10 +107,11 @@ class Ticket(Base):
 
     requester: Mapped[User] = relationship(foreign_keys=[requester_id], lazy="joined")
     assignee: Mapped[User | None] = relationship(foreign_keys=[assignee_id], lazy="joined")
+    tenant: Mapped[Tenant] = relationship(lazy="joined")
 
     @property
     def code(self) -> str:
-        return f"SON-{self.number:04d}"
+        return f"{self.tenant.ticket_prefix}-{self.number:04d}"
 
     @property
     def sla(self):
@@ -115,22 +120,22 @@ class Ticket(Base):
         return status_of(self)
 
 
-class SlaPolicy(Base):
+class SlaPolicy(TenantScoped, Base):
     """Metas de SLA por prioridade, em minutos úteis."""
 
     __tablename__ = "sla_policies"
+    __table_args__ = (PrimaryKeyConstraint("tenant_id", "priority", name="pk_sla_policies"),)
 
-    priority: Mapped[Priority] = mapped_column(_enum(Priority, "sla_priority"), primary_key=True)
+    priority: Mapped[Priority] = mapped_column(_enum(Priority, "sla_priority"))
     first_response_minutes: Mapped[int]
     resolution_minutes: Mapped[int]
 
 
-class SlaSettings(Base):
-    """Expediente usado na contagem do SLA (linha única, id=1)."""
+class SlaSettings(TenantScoped, Base):
+    """Expediente usado na contagem do SLA (uma linha por empresa)."""
 
     __tablename__ = "sla_settings"
-
-    id: Mapped[int] = mapped_column(primary_key=True)
+    __table_args__ = (PrimaryKeyConstraint("tenant_id", name="pk_sla_settings"),)
     business_start: Mapped[time] = mapped_column(Time)
     business_end: Mapped[time] = mapped_column(Time)
     workdays: Mapped[list[int]] = mapped_column(JSON)  # 0 = segunda
@@ -138,7 +143,7 @@ class SlaSettings(Base):
     always_on: Mapped[bool] = mapped_column(Boolean, default=False)
 
 
-class TicketMessage(Base):
+class TicketMessage(TenantScoped, Base):
     __tablename__ = "ticket_messages"
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -151,7 +156,7 @@ class TicketMessage(Base):
     author: Mapped[User] = relationship(lazy="joined")
 
 
-class TicketAttachment(Base):
+class TicketAttachment(TenantScoped, Base):
     __tablename__ = "ticket_attachments"
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -168,7 +173,7 @@ class TicketAttachment(Base):
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
 
 
-class TicketEvent(Base):
+class TicketEvent(TenantScoped, Base):
     """Auditoria: toda mudança de status/responsável/prioridade/categoria."""
 
     __tablename__ = "ticket_events"

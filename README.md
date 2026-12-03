@@ -1,7 +1,11 @@
 # Sonand — Plataforma central de TI
 
-Plataforma interna da TI. Módulo atual: **Tickets**. Estoque, Acessos e Contas a Pagar aparecem no menu como "Em breve".
-Convenções e escopo: veja [`CLAUDE.md`](CLAUDE.md).
+Central de TI **multiempresa**: a Sonand opera uma única instalação em nuvem e cada empresa cliente
+acessa pelo seu subdomínio (`acme.sonand.com.br`), com usuários e dados isolados das demais.
+A Sonand gerencia as empresas pelo console (`admin.sonand.com.br`).
+
+Módulo atual: **Tickets**. Estoque, Acessos e Contas a Pagar aparecem no menu como "Em breve".
+Convenções e escopo: [`CLAUDE.md`](CLAUDE.md). Deploy em GCP/AWS: [`docs/DEPLOY.md`](docs/DEPLOY.md).
 
 ## Subindo localmente (Docker)
 
@@ -9,11 +13,19 @@ Convenções e escopo: veja [`CLAUDE.md`](CLAUDE.md).
 cp .env.example .env
 docker compose up -d
 docker compose exec api alembic upgrade head
-docker compose exec api python -m app.seed   # usuários de exemplo para o login simulado
+docker compose exec api python -m app.seed   # 2 empresas, usuários e operador do console
 ```
 
-- Web: http://localhost:5173 · API: http://localhost:8000/docs
-- Com `AUTH_MODE=dev`, a tela de login lista os usuários do seed (funcionário, TI, admin).
+Em desenvolvimento, `*.localhost` resolve sozinho no navegador:
+
+| Endereço | O que é |
+|---|---|
+| http://sonand.localhost:5173 | empresa **Sonand** (prefixo SON) |
+| http://demo.localhost:5173 | empresa **Empresa Demo** (DEM) |
+| http://admin.localhost:5173 | **Console Sonand**: `ops@sonand.example.com` |
+
+Senha de todos os usuários do seed: `sonand-dev-123`. Com `DEV_LOGIN=true`, a tela de login também
+lista os usuários para entrar com um clique. API: http://localhost:8000/docs.
 
 ### Sem Docker
 
@@ -21,7 +33,9 @@ docker compose exec api python -m app.seed   # usuários de exemplo para o login
 # backend (Python 3.12 + Postgres 16 rodando)
 cd backend
 uv venv && uv pip install -e ".[dev]"
-export DATABASE_URL=postgresql+asyncpg://sonand:sonand@localhost:5432/sonand UPLOAD_DIR=./data/uploads
+# papel da API (sem BYPASSRLS): veja docker/db-init/00-app-role.sh
+export DATABASE_URL=postgresql+asyncpg://sonand_app:sonand_app@localhost:5432/sonand UPLOAD_DIR=./data/uploads
+export MIGRATIONS_DATABASE_URL=postgresql+asyncpg://sonand:sonand@localhost:5432/sonand
 alembic upgrade head && python -m app.seed
 uvicorn app.main:app --reload
 
@@ -37,15 +51,14 @@ docker compose exec api ruff check .
 cd frontend && npm test && npm run lint
 ```
 
-## Login com Microsoft Entra ID (`AUTH_MODE=oidc`)
+## Acesso e perfis
 
-1. Crie um *App registration* com plataforma **SPA** e redirect URI = URL do frontend.
-2. Em *Expose an API*, crie o escopo `access_as_user` (ex.: `api://<client-id>/access_as_user`).
-3. Em *App roles*, crie os papéis `ti` e `admin` e atribua aos usuários/grupos em *Enterprise applications*.
-4. Preencha no `.env`: `OIDC_TENANT_ID`, `OIDC_CLIENT_ID`, `OIDC_API_SCOPE`, `OIDC_AUDIENCE` (normalmente `api://<client-id>`).
-
-Regra de perfil: se o token tiver app role `admin`/`ti`, ela vale; sem role, vale o perfil salvo no banco (padrão: funcionário).
-`BOOTSTRAP_ADMIN_EMAILS` promove e-mails a admin no primeiro login. `AUTH_MODE=dev` é recusado com `APP_ENV=production`.
+- **Empresas:** os usuários entram com e-mail e senha (definida por link de convite) ou com Microsoft,
+  quando a empresa tem o diretório vinculado. O admin da empresa convida usuários e gera links de
+  redefinição de senha em **Administração › Usuários**. Após 5 senhas erradas, o acesso fica bloqueado por 15 minutos.
+- **Microsoft:** app registration multi-tenant da Sonand, e cada empresa informa o seu Tenant ID no console.
+  App roles `ti`/`admin` do token têm precedência sobre o perfil salvo. Passo a passo em [`docs/DEPLOY.md`](docs/DEPLOY.md#5-login-microsoft-opcional-por-empresa).
+- **Console Sonand:** operadores (`platform_users`) criados com `python -m app.platform_admin email "Nome"`.
 
 ## Regras do módulo Tickets
 
@@ -63,7 +76,7 @@ Regra de perfil: se o token tiver app role `admin`/`ti`, ela vale; sem role, val
 - Mudanças de status, responsável, prioridade e categoria geram eventos em `ticket_events` (auditoria), exibidos na linha do tempo.
 - Notas internas (e seus anexos) só aparecem para TI/admin — o filtro é feito no backend.
 - Anexos: PNG, JPG, GIF, WEBP e PDF até 10 MB; o tipo é detectado pelo conteúdo do arquivo, não pela extensão.
-  Storage em `backend/app/core/storage.py` (`LocalStorage`); para S3/Blob, implemente `Storage` e troque `get_storage()`.
+  Storage em `backend/app/core/storage.py`: `local` (disco) ou `s3` (AWS S3 ou Google Cloud Storage via API S3).
 - Busca: título, descrição ou número (`SON-0012`, `12`).
 
 ## SLA e métricas

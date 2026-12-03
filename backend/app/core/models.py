@@ -1,6 +1,7 @@
 """Importa todos os models para o Alembic enxergar o metadata completo."""
 
 from app.core.db import Base
+from app.modules.platform import models as _platform  # noqa: F401
 from app.modules.tickets import models as _tickets  # noqa: F401
 from app.modules.users import models as _users  # noqa: F401
 

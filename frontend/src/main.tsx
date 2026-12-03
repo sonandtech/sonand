@@ -5,6 +5,8 @@ import { Toaster } from '@/components/ui/sonner'
 import { ApiError } from '@/lib/api'
 import { AuthProvider } from '@/lib/auth'
 import { App } from './App'
+import { ConsoleApp } from '@/modules/console/ConsoleApp'
+import { isConsoleHost } from '@/modules/console/types'
 import './index.css'
 
 const queryClient = new QueryClient({
@@ -19,9 +21,13 @@ const queryClient = new QueryClient({
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
-      <AuthProvider>
-        <App />
-      </AuthProvider>
+      {isConsoleHost() ? (
+        <ConsoleApp />
+      ) : (
+        <AuthProvider>
+          <App />
+        </AuthProvider>
+      )}
       <Toaster />
     </QueryClientProvider>
   </StrictMode>,

@@ -1,60 +1,111 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy.ext.asyncio import AsyncSession
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 
 from app.core.config import Settings, get_settings
-from app.core.db import get_db
-from app.core.security import AdminUser, CurrentUser, StaffUser, create_dev_token
+from app.core.security import (
+    AdminUser,
+    CurrentUser,
+    StaffUser,
+    create_token,
+    validate_microsoft_token,
+)
+from app.core.tenancy import CurrentTenant, TenantDB, get_tenant_any_status
+from app.core.urls import tenant_url
+from app.modules.platform.models import Tenant
 from app.modules.users import service
-from app.modules.users.models import Role
+from app.modules.users.models import Role, User
 from app.modules.users.schemas import (
-    AuthConfigOut,
+    AcceptInviteIn,
     DevLoginIn,
+    InviteInfo,
+    InviteOut,
+    MicrosoftLoginIn,
+    PasswordLoginIn,
+    TenantInfo,
     TokenOut,
+    UserInvite,
     UserOut,
     UserUpdate,
 )
 
+tenant_router = APIRouter(prefix="/api/tenant", tags=["tenant"])
 auth_router = APIRouter(prefix="/api/auth", tags=["auth"])
 users_router = APIRouter(prefix="/api/users", tags=["users"])
 
-DB = Annotated[AsyncSession, Depends(get_db)]
 Cfg = Annotated[Settings, Depends(get_settings)]
 
 
-@auth_router.get("/config", response_model=AuthConfigOut)
-async def auth_config(settings: Cfg) -> AuthConfigOut:
-    if settings.auth_mode == "dev":
-        return AuthConfigOut(mode="dev")
-    return AuthConfigOut(
-        mode="oidc",
-        tenant_id=settings.oidc_tenant_id,
-        client_id=settings.oidc_client_id,
-        api_scope=settings.oidc_api_scope,
+def _token(user: User, tenant: Tenant, settings: Settings) -> TokenOut:
+    return TokenOut(
+        access_token=create_token(sub=user.id, aud="tenant", tid=tenant.id, settings=settings),
+        user=UserOut.model_validate(user),
     )
 
 
+@tenant_router.get("", response_model=TenantInfo)
+async def tenant_info(
+    tenant: Annotated[Tenant, Depends(get_tenant_any_status)], settings: Cfg
+) -> TenantInfo:
+    microsoft = settings.ms_enabled and bool(tenant.entra_tenant_id)
+    return TenantInfo(
+        slug=tenant.slug,
+        name=tenant.name,
+        status=tenant.status,
+        dev_login=settings.dev_login,
+        microsoft=microsoft,
+        ms_client_id=settings.ms_client_id if microsoft else None,
+        ms_api_scope=settings.ms_api_scope if microsoft else None,
+    )
+
+
+@auth_router.post("/login", response_model=TokenOut)
+async def login(data: PasswordLoginIn, tenant: CurrentTenant, db: TenantDB, settings: Cfg):
+    user = await service.login_password(db, email=data.email, password=data.password)
+    return _token(user, tenant, settings)
+
+
+@auth_router.post("/microsoft", response_model=TokenOut)
+async def login_microsoft(
+    data: MicrosoftLoginIn, tenant: CurrentTenant, db: TenantDB, settings: Cfg
+):
+    claims = validate_microsoft_token(data.access_token, settings)
+    user = await service.login_microsoft(db, tenant, claims)
+    return _token(user, tenant, settings)
+
+
 def _ensure_dev(settings: Settings) -> None:
-    if settings.auth_mode != "dev":
+    if not settings.dev_login:
         raise HTTPException(status.HTTP_404_NOT_FOUND)
 
 
 @auth_router.get("/dev-users", response_model=list[UserOut])
-async def dev_users(db: DB, settings: Cfg):
+async def dev_users(db: TenantDB, settings: Cfg):
     _ensure_dev(settings)
     return await service.list_users(db, active_only=True)
 
 
 @auth_router.post("/dev-login", response_model=TokenOut)
-async def dev_login(data: DevLoginIn, db: DB, settings: Cfg) -> TokenOut:
+async def dev_login(data: DevLoginIn, tenant: CurrentTenant, db: TenantDB, settings: Cfg):
     _ensure_dev(settings)
     user = await service.get_user(db, data.user_id)
     if user is None or not user.is_active:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Usuário não encontrado")
-    return TokenOut(
-        access_token=create_dev_token(user, settings), user=UserOut.model_validate(user)
-    )
+    return _token(user, tenant, settings)
+
+
+@auth_router.get("/invite/{token}", response_model=InviteInfo)
+async def invite_info(token: str, db: TenantDB):
+    user = await service.find_by_invite(db, token)
+    return InviteInfo(email=user.email, name=user.name)
+
+
+@auth_router.post("/invite/{token}", response_model=TokenOut)
+async def accept_invite(
+    token: str, data: AcceptInviteIn, tenant: CurrentTenant, db: TenantDB, settings: Cfg
+):
+    user = await service.accept_invite(db, token, name=data.name, password=data.password)
+    return _token(user, tenant, settings)
 
 
 @auth_router.get("/me", response_model=UserOut)
@@ -64,7 +115,7 @@ async def me(user: CurrentUser):
 
 @users_router.get("", response_model=list[UserOut])
 async def list_users(
-    db: DB,
+    db: TenantDB,
     _: StaffUser,
     role: Annotated[list[Role] | None, Query()] = None,
     active_only: bool = False,
@@ -72,8 +123,36 @@ async def list_users(
     return await service.list_users(db, roles=role, active_only=active_only)
 
 
+@users_router.post("", response_model=InviteOut, status_code=201)
+async def invite_user(
+    data: UserInvite, request: Request, tenant: CurrentTenant, db: TenantDB, _: AdminUser
+):
+    user, raw = await service.invite_user(db, email=data.email, name=data.name, role=data.role)
+    return InviteOut(
+        user=UserOut.model_validate(user),
+        invite_url=tenant_url(request, tenant.slug, f"/convite/{raw}"),
+        expires_at=user.invite_expires_at,
+    )
+
+
+@users_router.post("/{user_id}/invite", response_model=InviteOut)
+async def reissue_invite(
+    user_id: int, request: Request, tenant: CurrentTenant, db: TenantDB, _: AdminUser
+):
+    """Gera novo link de convite (pendente) ou de redefinição de senha."""
+    user = await service.get_user(db, user_id)
+    if user is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Usuário não encontrado")
+    raw = await service.reissue_invite(db, user)
+    return InviteOut(
+        user=UserOut.model_validate(user),
+        invite_url=tenant_url(request, tenant.slug, f"/convite/{raw}"),
+        expires_at=user.invite_expires_at,
+    )
+
+
 @users_router.patch("/{user_id}", response_model=UserOut)
-async def update_user(user_id: int, data: UserUpdate, db: DB, admin: AdminUser):
+async def update_user(user_id: int, data: UserUpdate, db: TenantDB, admin: AdminUser):
     user = await service.get_user(db, user_id)
     if user is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Usuário não encontrado")

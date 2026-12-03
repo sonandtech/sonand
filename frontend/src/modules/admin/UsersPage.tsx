@@ -1,5 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Check, Copy, Link2, Loader2, UserPlus } from 'lucide-react'
+import { useState, type FormEvent } from 'react'
 import { toast } from 'sonner'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Switch } from '@/components/ui/switch'
@@ -7,11 +14,102 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { api } from '@/lib/api'
 import { useCurrentUser } from '@/lib/auth'
 import { formatDateTime } from '@/lib/format'
-import { ROLE_LABEL, type Role, type User } from '@/lib/types'
+import { ROLE_LABEL, type Invite, type Role, type User } from '@/lib/types'
+
+const STATUS: Record<User['status'], { label: string; className: string }> = {
+  active: { label: 'Ativo', className: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
+  invited: { label: 'Convite pendente', className: 'bg-amber-50 text-amber-800 border-amber-200' },
+  inactive: { label: 'Desativado', className: 'bg-muted text-muted-foreground' },
+}
+
+/** Mostra um link de convite/redefinição para o admin copiar e enviar. */
+export function InviteLink({ invite, onClose }: { invite: Invite; onClose: () => void }) {
+  const [copied, setCopied] = useState(false)
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(invite.invite_url)
+      setCopied(true)
+    } catch {
+      toast.error('Não foi possível copiar. Selecione o link e copie manualmente.')
+    }
+  }
+  return (
+    <div className="space-y-2 rounded-lg border border-primary/30 bg-accent/50 p-3">
+      <p className="text-sm">
+        Envie este link para <strong>{invite.user.email}</strong>. Ele define a senha e vale até{' '}
+        {formatDateTime(invite.expires_at)}.
+      </p>
+      <div className="flex gap-2">
+        <Input readOnly value={invite.invite_url} onFocus={(e) => e.target.select()} aria-label="Link de convite" />
+        <Button type="button" variant="outline" onClick={copy}>
+          {copied ? <Check /> : <Copy />}
+          {copied ? 'Copiado' : 'Copiar'}
+        </Button>
+      </div>
+      <Button type="button" variant="ghost" size="sm" onClick={onClose}>
+        Fechar
+      </Button>
+    </div>
+  )
+}
+
+function InviteForm({ onInvited }: { onInvited: (i: Invite) => void }) {
+  const qc = useQueryClient()
+  const [email, setEmail] = useState('')
+  const [name, setName] = useState('')
+  const [role, setRole] = useState<Role>('funcionario')
+  const invite = useMutation({
+    mutationFn: () => api<Invite>('/users', { method: 'POST', json: { email: email.trim(), name: name.trim(), role } }),
+    onSuccess: (inv) => {
+      qc.invalidateQueries({ queryKey: ['users'] })
+      setEmail('')
+      setName('')
+      setRole('funcionario')
+      onInvited(inv)
+    },
+    onError: (e) => toast.error(e.message),
+  })
+  const submit = (e: FormEvent) => {
+    e.preventDefault()
+    invite.mutate()
+  }
+  return (
+    <form onSubmit={submit} className="grid gap-3 sm:grid-cols-[1fr_1fr_11rem_auto] sm:items-end">
+      <div className="space-y-1.5">
+        <Label htmlFor="inv-name">Nome</Label>
+        <Input id="inv-name" required value={name} onChange={(e) => setName(e.target.value)} />
+      </div>
+      <div className="space-y-1.5">
+        <Label htmlFor="inv-email">E-mail</Label>
+        <Input id="inv-email" type="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
+      </div>
+      <div className="space-y-1.5">
+        <Label>Perfil</Label>
+        <Select value={role} onValueChange={(v) => setRole(v as Role)}>
+          <SelectTrigger aria-label="Perfil do convidado">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {(Object.keys(ROLE_LABEL) as Role[]).map((r) => (
+              <SelectItem key={r} value={r}>
+                {ROLE_LABEL[r]}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
+      <Button type="submit" disabled={invite.isPending}>
+        {invite.isPending ? <Loader2 className="animate-spin" /> : <UserPlus />}
+        Convidar
+      </Button>
+    </form>
+  )
+}
 
 export function UsersPage() {
   const me = useCurrentUser()
   const qc = useQueryClient()
+  const [link, setLink] = useState<Invite | null>(null)
   const { data: users, isLoading } = useQuery({ queryKey: ['users', 'all'], queryFn: () => api<User[]>('/users') })
   const update = useMutation({
     mutationFn: ({ id, ...data }: { id: number; role?: Role; is_active?: boolean }) =>
@@ -22,42 +120,71 @@ export function UsersPage() {
     },
     onError: (e) => toast.error(e.message),
   })
+  const reissue = useMutation({
+    mutationFn: (id: number) => api<Invite>(`/users/${id}/invite`, { method: 'POST' }),
+    onSuccess: (inv) => {
+      qc.invalidateQueries({ queryKey: ['users'] })
+      setLink(inv)
+    },
+    onError: (e) => toast.error(e.message),
+  })
 
   return (
     <div className="space-y-5">
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">Usuários</h1>
         <p className="text-sm text-muted-foreground">
-          Perfis de acesso. Com login Microsoft, os usuários aparecem aqui após o primeiro acesso.
+          Convide pessoas da sua empresa e defina o perfil de acesso. Quem entra com Microsoft é cadastrado no primeiro
+          acesso.
         </p>
       </div>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">Convidar usuário</CardTitle>
+          <CardDescription>Um link para definir a senha é gerado para você enviar à pessoa.</CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <InviteForm onInvited={setLink} />
+          {link && <InviteLink invite={link} onClose={() => setLink(null)} />}
+        </CardContent>
+      </Card>
+
       <div className="rounded-xl border bg-card shadow-xs">
         <Table>
           <TableHeader>
             <TableRow className="hover:bg-transparent">
               <TableHead>Nome</TableHead>
+              <TableHead>Situação</TableHead>
               <TableHead>Perfil</TableHead>
               <TableHead>Ativo</TableHead>
-              <TableHead className="text-right">Cadastrado em</TableHead>
+              <TableHead className="hidden md:table-cell">Cadastrado em</TableHead>
+              <TableHead className="text-right">Acesso</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             {isLoading && (
               <TableRow>
-                <TableCell colSpan={4}>
+                <TableCell colSpan={6}>
                   <Skeleton className="h-5 w-full" />
                 </TableCell>
               </TableRow>
             )}
             {users?.map((u) => {
               const self = u.id === me.id
+              const st = STATUS[u.status]
               return (
                 <TableRow key={u.id}>
                   <TableCell>
                     <div className="font-medium">{u.name}</div>
                     <div className="text-xs text-muted-foreground">{u.email}</div>
                   </TableCell>
-                  <TableCell className="w-48">
+                  <TableCell>
+                    <Badge variant="outline" className={st.className}>
+                      {st.label}
+                    </Badge>
+                  </TableCell>
+                  <TableCell className="w-44">
                     <Select
                       value={u.role}
                       disabled={self || update.isPending}
@@ -83,7 +210,21 @@ export function UsersPage() {
                       aria-label={`Ativar ${u.name}`}
                     />
                   </TableCell>
-                  <TableCell className="text-right text-muted-foreground">{formatDateTime(u.created_at)}</TableCell>
+                  <TableCell className="hidden text-muted-foreground md:table-cell">{formatDateTime(u.created_at)}</TableCell>
+                  <TableCell className="text-right">
+                    {u.is_active && !self && (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        disabled={reissue.isPending}
+                        onClick={() => reissue.mutate(u.id)}
+                        title={u.status === 'invited' ? 'Gerar novo link de convite' : 'Gerar link para redefinir a senha'}
+                      >
+                        <Link2 />
+                        {u.status === 'invited' ? 'Reenviar convite' : 'Redefinir senha'}
+                      </Button>
+                    )}
+                  </TableCell>
                 </TableRow>
               )
             })}

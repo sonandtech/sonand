@@ -9,10 +9,18 @@ export class ApiError extends Error {
 type TokenGetter = () => Promise<string | null>
 let getToken: TokenGetter = async () => null
 let onUnauthorized: () => void = () => {}
+let onSuspended: () => void = () => {}
 
-export function configureApi(opts: { getToken: TokenGetter; onUnauthorized: () => void }) {
+export const SUSPENDED_MESSAGE = 'Acesso da empresa suspenso. Fale com a Sonand.'
+
+export function configureApi(opts: {
+  getToken: TokenGetter
+  onUnauthorized: () => void
+  onSuspended?: () => void
+}) {
   getToken = opts.getToken
   onUnauthorized = opts.onUnauthorized
+  onSuspended = opts.onSuspended ?? (() => {})
 }
 
 type Query = Record<string, string | number | boolean | (string | number)[] | null | undefined>
@@ -53,9 +61,12 @@ async function raw(
   }
   const res = await fetch(`/api${path}${buildQuery(query)}`, { ...rest, headers: h, body })
   if (!res.ok) {
-    if (res.status === 401) onUnauthorized()
     const data = await res.json().catch(() => null)
-    throw new ApiError(res.status, errorMessage(res.status, data))
+    const message = errorMessage(res.status, data)
+    // 401 em login/convite é "senha errada", não "sessão expirada"
+    if (res.status === 401 && token) onUnauthorized()
+    if (res.status === 403 && message === SUSPENDED_MESSAGE) onSuspended()
+    throw new ApiError(res.status, message)
   }
   return res
 }

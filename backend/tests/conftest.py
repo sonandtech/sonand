@@ -1,31 +1,65 @@
+"""Base dos testes.
+
+A aplicação roda com o papel `sonand_app` (sujeito ao Row-Level Security), exatamente
+como em produção; limpeza e ajustes diretos no banco usam o dono das tabelas.
+"""
+
 import os
 import subprocess
 import sys
 import tempfile
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 os.environ.setdefault(
-    "TEST_DATABASE_URL", "postgresql+asyncpg://sonand:sonand@localhost:5432/sonand_test"
+    "TEST_DATABASE_URL", "postgresql+asyncpg://sonand_app:sonand_app@localhost:5432/sonand_test"
+)
+os.environ.setdefault(
+    "TEST_MIGRATIONS_DATABASE_URL", "postgresql+asyncpg://sonand:sonand@localhost:5432/sonand_test"
 )
 os.environ["DATABASE_URL"] = os.environ["TEST_DATABASE_URL"]
+os.environ["MIGRATIONS_DATABASE_URL"] = os.environ["TEST_MIGRATIONS_DATABASE_URL"]
 os.environ["APP_ENV"] = "test"
-os.environ["AUTH_MODE"] = "dev"
+os.environ["DEV_LOGIN"] = "true"
+os.environ["BASE_DOMAIN"] = "sonand.test"
+os.environ["ALLOW_TENANT_HEADER"] = "false"
 os.environ["UPLOAD_DIR"] = tempfile.mkdtemp(prefix="sonand-uploads-")
 
 import pytest  # noqa: E402
 from httpx import ASGITransport, AsyncClient  # noqa: E402
 from sqlalchemy import text  # noqa: E402
+from sqlalchemy.ext.asyncio import create_async_engine  # noqa: E402
 
 from app.core.config import get_settings  # noqa: E402
-from app.core.db import SessionLocal  # noqa: E402
-from app.core.security import create_dev_token  # noqa: E402
+from app.core.db import TENANT_KEY, SessionLocal  # noqa: E402
+from app.core.passwords import hash_password  # noqa: E402
+from app.core.security import create_token  # noqa: E402
 from app.main import app  # noqa: E402
+from app.modules.platform import service as platform_service  # noqa: E402
+from app.modules.platform.models import PlatformUser, Tenant  # noqa: E402
+from app.modules.platform.schemas import TenantCreate  # noqa: E402
 from app.modules.users.models import Role, User  # noqa: E402
 
 BACKEND = Path(__file__).resolve().parent.parent
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 64
 PDF = b"%PDF-1.4\n" + b"0" * 64
+TABLES = (
+    "ticket_attachments, ticket_messages, ticket_events, tickets, ticket_counters, "
+    "sla_policies, sla_settings, users, tenants, platform_users"
+)
+
+owner_engine = create_async_engine(os.environ["TEST_MIGRATIONS_DATABASE_URL"])
+
+
+async def owner_sql(sql: str, params: dict | None = None):
+    """SQL como dono das tabelas (ignora RLS) — só para preparar cenários."""
+    async with owner_engine.begin() as conn:
+        return (
+            (await conn.execute(text(sql), params or {})).all()
+            if sql.lstrip().upper().startswith("SELECT")
+            else await conn.execute(text(sql), params or {})
+        )
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -33,33 +67,35 @@ def migrate():
     subprocess.run([sys.executable, "-m", "alembic", "upgrade", "head"], cwd=BACKEND, check=True)
 
 
+async def _create_tenant(slug: str, name: str, prefix: str) -> Tenant:
+    async with SessionLocal() as db:
+        tenant, _ = await platform_service.create_tenant(
+            db,
+            TenantCreate(
+                slug=slug,
+                name=name,
+                ticket_prefix=prefix,
+                admin_email=f"owner@{slug}.example.com",
+                admin_name=f"Dono {name}",
+            ),
+        )
+        return tenant
+
+
 @pytest.fixture(autouse=True)
 async def clean_db():
-    async with SessionLocal() as db:
-        await db.execute(
-            text(
-                "TRUNCATE ticket_attachments, ticket_messages, ticket_events, tickets, users "
-                "RESTART IDENTITY CASCADE"
-            )
-        )
-        await db.execute(text("ALTER SEQUENCE ticket_number_seq RESTART WITH 1"))
-        # SLA volta ao padrão da migration
-        await db.execute(
-            text(
-                "UPDATE sla_settings SET business_start='08:00', business_end='18:00', "
-                "workdays='[0,1,2,3,4]', holidays='[]', always_on=false"
-            )
-        )
-        for prio, fr, res in (("high", 60, 480), ("medium", 240, 1440), ("low", 480, 2400)):
-            await db.execute(
-                text(
-                    "UPDATE sla_policies SET first_response_minutes=:fr, resolution_minutes=:res "
-                    "WHERE priority=:p"
-                ),
-                {"fr": fr, "res": res, "p": prio},
-            )
-        await db.commit()
+    await owner_sql(f"TRUNCATE {TABLES} RESTART IDENTITY CASCADE")
     yield
+
+
+@pytest.fixture
+async def acme() -> Tenant:
+    return await _create_tenant("acme", "Acme Ltda", "SON")
+
+
+@pytest.fixture
+async def globex() -> Tenant:
+    return await _create_tenant("globex", "Globex SA", "GLX")
 
 
 class Clock:
@@ -72,15 +108,11 @@ class Clock:
         return self.now
 
     def advance(self, **kw):
-        from datetime import timedelta
-
         self.now += timedelta(**kw)
 
 
 @pytest.fixture
 def clock(monkeypatch):
-    from datetime import UTC, datetime
-
     from app.modules.tickets import metrics, service, sla
 
     c = Clock(datetime.now(UTC).replace(microsecond=0))
@@ -91,20 +123,22 @@ def clock(monkeypatch):
 
 
 @pytest.fixture
-async def always_on():
+async def always_on(acme):
     """Calendário 24x7: minutos úteis = minutos corridos (testes previsíveis)."""
-    async with SessionLocal() as db:
-        await db.execute(text("UPDATE sla_settings SET always_on=true"))
-        await db.commit()
+    await owner_sql("UPDATE sla_settings SET always_on = true")
 
 
-async def _make_user(name: str, role: Role, active: bool = True) -> User:
+async def make_user(
+    tenant: Tenant, name: str, role: Role, *, active: bool = True, password: str | None = None
+) -> User:
     async with SessionLocal() as db:
+        db.info[TENANT_KEY] = tenant.id
         user = User(
             name=name,
-            email=f"{name.lower().replace(' ', '.')}@test.local",
+            email=f"{name.lower().replace(' ', '.')}@{tenant.slug}.example.com",
             role=role,
             is_active=active,
+            password_hash=hash_password(password) if password else None,
         )
         db.add(user)
         await db.commit()
@@ -112,17 +146,28 @@ async def _make_user(name: str, role: Role, active: bool = True) -> User:
         return user
 
 
-class Api:
-    """Cliente HTTP autenticado como um usuário."""
+def host(tenant_or_slug) -> str:
+    slug = tenant_or_slug if isinstance(tenant_or_slug, str) else tenant_or_slug.slug
+    return f"{slug}.sonand.test"
 
-    def __init__(self, user: User):
+
+def client(host_name: str, token: str | None = None) -> AsyncClient:
+    headers = {"Host": host_name}
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    return AsyncClient(
+        transport=ASGITransport(app=app), base_url=f"http://{host_name}", headers=headers
+    )
+
+
+class Api:
+    """Cliente HTTP autenticado como um usuário, no subdomínio da empresa dele."""
+
+    def __init__(self, user: User, tenant: Tenant):
         self.user = user
-        token = create_dev_token(user, get_settings())
-        self.client = AsyncClient(
-            transport=ASGITransport(app=app),
-            base_url="http://test",
-            headers={"Authorization": f"Bearer {token}"},
-        )
+        self.tenant = tenant
+        token = create_token(sub=user.id, aud="tenant", tid=tenant.id, settings=get_settings())
+        self.client = client(host(tenant), token)
 
     def __getattr__(self, item):
         return getattr(self.client, item)
@@ -141,31 +186,48 @@ class Api:
 
 
 @pytest.fixture
-async def anon():
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
+async def anon(acme):
+    async with client(host(acme)) as c:
         yield c
 
 
 @pytest.fixture
-async def ana():
-    return Api(await _make_user("Ana", Role.funcionario))
+async def ana(acme):
+    return Api(await make_user(acme, "Ana", Role.funcionario), acme)
 
 
 @pytest.fixture
-async def bruno():
-    return Api(await _make_user("Bruno", Role.funcionario))
+async def bruno(acme):
+    return Api(await make_user(acme, "Bruno", Role.funcionario), acme)
 
 
 @pytest.fixture
-async def carla():
-    return Api(await _make_user("Carla", Role.ti))
+async def carla(acme):
+    return Api(await make_user(acme, "Carla", Role.ti), acme)
 
 
 @pytest.fixture
-async def admin():
-    return Api(await _make_user("Admin", Role.admin))
+async def diego(acme):
+    return Api(await make_user(acme, "Diego", Role.ti), acme)
 
 
 @pytest.fixture
-async def diego():
-    return Api(await _make_user("Diego", Role.ti))
+async def admin(acme):
+    return Api(await make_user(acme, "Admin", Role.admin), acme)
+
+
+@pytest.fixture
+async def operator():
+    """Operador do console Sonand, com cliente em admin.<domínio>."""
+    async with SessionLocal() as db:
+        op = PlatformUser(
+            email="ops@sonand.example.com",
+            name="Ops",
+            password_hash=hash_password("senha-forte-123"),
+        )
+        db.add(op)
+        await db.commit()
+        await db.refresh(op)
+    token = create_token(sub=op.id, aud="platform", settings=get_settings())
+    async with client("admin.sonand.test", token) as c:
+        yield c

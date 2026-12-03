@@ -9,7 +9,19 @@ export default defineConfig({
   resolve: { alias: { '@': path.resolve(import.meta.dirname, './src') } },
   server: {
     port: 5173,
-    proxy: { '/api': process.env.VITE_API_PROXY ?? 'http://localhost:8000' },
+    // Multiempresa: a API identifica a empresa pelo Host (acme.localhost:5173), então o
+    // proxy precisa repassar o Host original em vez do host do backend.
+    proxy: {
+      '/api': {
+        target: process.env.VITE_API_PROXY ?? 'http://localhost:8000',
+        changeOrigin: false,
+        configure: (proxy) => {
+          proxy.on('proxyReq', (proxyReq, req) => {
+            if (req.headers.host) proxyReq.setHeader('host', req.headers.host)
+          })
+        },
+      },
+    },
   },
   build: { chunkSizeWarningLimit: 700 },
   test: {

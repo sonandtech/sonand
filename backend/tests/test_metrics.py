@@ -27,7 +27,7 @@ async def test_operator_metrics(ana, carla, diego, admin, clock, always_on):
     assert r.status_code == 200, r.text
     m = r.json()
     by = {o["user"]["name"]: o for o in m["operators"]}
-    assert set(by) == {"Carla", "Diego", "Admin"}
+    assert set(by) == {"Carla", "Diego", "Admin", "Dono Acme Ltda"}
 
     c = by["Carla"]
     assert (c["first_responses"], c["avg_first_response_minutes"], c["first_response_sla_pct"]) == (

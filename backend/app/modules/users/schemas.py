@@ -1,6 +1,7 @@
 from datetime import datetime
+from typing import Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
 from app.modules.users.models import Role
 
@@ -15,6 +16,7 @@ class UserRef(BaseModel):
 class UserOut(UserRef):
     role: Role
     is_active: bool
+    status: Literal["active", "invited", "inactive"]
     created_at: datetime
 
 
@@ -23,8 +25,39 @@ class UserUpdate(BaseModel):
     is_active: bool | None = None
 
 
+class UserInvite(BaseModel):
+    email: EmailStr
+    name: str = Field(min_length=1, max_length=255)
+    role: Role = Role.funcionario
+
+
+class InviteOut(BaseModel):
+    user: UserOut
+    invite_url: str
+    expires_at: datetime
+
+
 class DevLoginIn(BaseModel):
     user_id: int
+
+
+class PasswordLoginIn(BaseModel):
+    email: EmailStr
+    password: str = Field(min_length=1, max_length=256)
+
+
+class MicrosoftLoginIn(BaseModel):
+    access_token: str
+
+
+class InviteInfo(BaseModel):
+    email: str
+    name: str
+
+
+class AcceptInviteIn(BaseModel):
+    name: str = Field(min_length=1, max_length=255)
+    password: str = Field(min_length=1, max_length=256)
 
 
 class TokenOut(BaseModel):
@@ -33,8 +66,13 @@ class TokenOut(BaseModel):
     user: UserOut
 
 
-class AuthConfigOut(BaseModel):
-    mode: str
-    tenant_id: str | None = None
-    client_id: str | None = None
-    api_scope: str | None = None
+class TenantInfo(BaseModel):
+    """Dados públicos da empresa, para a tela de login."""
+
+    slug: str
+    name: str
+    status: str
+    dev_login: bool
+    microsoft: bool
+    ms_client_id: str | None = None
+    ms_api_scope: str | None = None

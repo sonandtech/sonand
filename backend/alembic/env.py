@@ -14,9 +14,15 @@ if config.config_file_name is not None:
 target_metadata = Base.metadata
 
 
+def _url() -> str:
+    # Migrations rodam como DONO das tabelas; a aplicação usa um papel sujeito ao RLS
+    s = get_settings()
+    return s.migrations_database_url or s.database_url
+
+
 def run_migrations_offline() -> None:
     context.configure(
-        url=get_settings().database_url,
+        url=_url(),
         target_metadata=target_metadata,
         literal_binds=True,
         compare_type=True,
@@ -32,7 +38,7 @@ def _do_run(connection) -> None:
 
 
 async def run_migrations_online() -> None:
-    engine = create_async_engine(get_settings().database_url)
+    engine = create_async_engine(_url())
     async with engine.connect() as conn:
         await conn.run_sync(_do_run)
     await engine.dispose()

@@ -1,162 +1,196 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import type { AccountInfo, PublicClientApplication } from '@azure/msal-browser'
+import type { PublicClientApplication } from '@azure/msal-browser'
 import { useQueryClient } from '@tanstack/react-query'
-import { api, configureApi } from './api'
+import { api, ApiError, configureApi } from './api'
 import type { User } from './types'
 
-interface AuthConfig {
-  mode: 'dev' | 'oidc'
-  tenant_id?: string
-  client_id?: string
-  api_scope?: string
+/** Dados públicos da empresa do subdomínio atual (GET /api/tenant). */
+export interface TenantInfo {
+  slug: string
+  name: string
+  status: 'active' | 'suspended'
+  dev_login: boolean
+  microsoft: boolean
+  ms_client_id: string | null
+  ms_api_scope: string | null
 }
 
+interface Session {
+  access_token: string
+  user: User
+}
+
+type Status = 'loading' | 'anonymous' | 'authenticated' | 'no-tenant' | 'suspended' | 'error'
+
 interface AuthState {
-  status: 'loading' | 'anonymous' | 'authenticated' | 'error'
-  mode: AuthConfig['mode'] | null
+  status: Status
+  tenant: TenantInfo | null
   user: User | null
   error: string | null
+  passwordLogin: (email: string, password: string) => Promise<void>
+  microsoftLogin: () => Promise<void>
   devLogin: (userId: number) => Promise<void>
-  oidcLogin: () => Promise<void>
+  /** Inicia a sessão a partir de uma resposta de login (ex.: aceite de convite). */
+  startSession: (s: Session) => void
   logout: () => void
 }
 
 const AuthContext = createContext<AuthState | null>(null)
-const DEV_TOKEN_KEY = 'sonand.devToken'
+// O localStorage é por origem: cada subdomínio (empresa) tem a sua própria sessão.
+const TOKEN_KEY = 'sonand.token'
+
+function readToken(): string | null {
+  try {
+    return localStorage.getItem(TOKEN_KEY)
+  } catch {
+    return null
+  }
+}
+
+function writeToken(token: string | null) {
+  try {
+    if (token) localStorage.setItem(TOKEN_KEY, token)
+    else localStorage.removeItem(TOKEN_KEY)
+  } catch {
+    /* navegação privada: a sessão dura só esta aba */
+  }
+}
+
+async function createMsal(tenant: TenantInfo): Promise<PublicClientApplication> {
+  // MSAL só é baixado quando a empresa usa login Microsoft
+  const { PublicClientApplication } = await import('@azure/msal-browser')
+  const client = new PublicClientApplication({
+    auth: {
+      clientId: tenant.ms_client_id!,
+      // app multi-tenant: qualquer diretório corporativo; o backend confere se é o da empresa
+      authority: 'https://login.microsoftonline.com/organizations',
+      redirectUri: window.location.origin,
+    },
+    cache: { cacheLocation: 'sessionStorage' },
+  })
+  await client.initialize()
+  return client
+}
+
+const msScopes = (t: TenantInfo) => [t.ms_api_scope || `${t.ms_client_id}/.default`]
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const qc = useQueryClient()
-  const [config, setConfig] = useState<AuthConfig | null>(null)
+  const [tenant, setTenant] = useState<TenantInfo | null>(null)
   const [user, setUser] = useState<User | null>(null)
-  const [status, setStatus] = useState<AuthState['status']>('loading')
+  const [status, setStatus] = useState<Status>('loading')
   const [error, setError] = useState<string | null>(null)
+  const token = useRef<string | null>(readToken())
   const msal = useRef<PublicClientApplication | null>(null)
-  const account = useRef<AccountInfo | null>(null)
 
   const clearSession = useCallback(() => {
-    localStorage.removeItem(DEV_TOKEN_KEY)
+    token.current = null
+    writeToken(null)
     setUser(null)
-    setStatus('anonymous')
+    setStatus((s) => (s === 'suspended' ? s : 'anonymous'))
     qc.clear()
   }, [qc])
 
-  const getToken = useCallback(async (): Promise<string | null> => {
-    if (!config) return null
-    if (config.mode === 'dev') return localStorage.getItem(DEV_TOKEN_KEY)
-    const client = msal.current
-    if (!client || !account.current) return null
-    const scopes = [config.api_scope || `${config.client_id}/.default`]
-    try {
-      const r = await client.acquireTokenSilent({ scopes, account: account.current })
-      return r.accessToken
-    } catch (e) {
-      if ((e as Error).name === 'InteractionRequiredAuthError') await client.acquireTokenRedirect({ scopes })
-      throw e
-    }
-  }, [config])
+  const startSession = useCallback(
+    (s: Session) => {
+      token.current = s.access_token
+      writeToken(s.access_token)
+      qc.clear()
+      setUser(s.user)
+      setError(null)
+      setStatus('authenticated')
+    },
+    [qc],
+  )
+
+  const onForbidden = useCallback(() => setStatus('suspended'), [])
 
   useEffect(() => {
-    configureApi({ getToken, onUnauthorized: clearSession })
-  }, [getToken, clearSession])
+    configureApi({ getToken: async () => token.current, onUnauthorized: clearSession, onSuspended: onForbidden })
+  }, [clearSession, onForbidden])
 
-  // 1) carrega configuração de auth do backend
   useEffect(() => {
-    api<AuthConfig>('/auth/config')
-      .then((cfg) => {
-        setConfig(cfg)
-        if (cfg.mode === 'dev' && !localStorage.getItem(DEV_TOKEN_KEY)) setStatus('anonymous')
-      })
-      .catch(() => {
-        setStatus('error')
-        setError('Não foi possível conectar à API.')
-      })
-  }, [])
-
-  // 2) restaura sessão
-  useEffect(() => {
-    if (!config) return
     let cancelled = false
-    const loadMe = async () => {
+    const boot = async () => {
+      let info: TenantInfo
+      try {
+        info = await api<TenantInfo>('/tenant')
+      } catch (e) {
+        if (cancelled) return
+        if (e instanceof ApiError && e.status === 404) setStatus('no-tenant')
+        else {
+          setStatus('error')
+          setError('Não foi possível conectar à API.')
+        }
+        return
+      }
+      if (cancelled) return
+      setTenant(info)
+      if (info.status === 'suspended') {
+        setStatus('suspended')
+        return
+      }
+      // Volta de um login Microsoft por redirecionamento: troca o token da Microsoft pela sessão
+      if (info.microsoft) {
+        try {
+          const client = await createMsal(info)
+          msal.current = client
+          const result = await client.handleRedirectPromise()
+          if (result?.accessToken) {
+            const s = await api<Session>('/auth/microsoft', {
+              method: 'POST',
+              json: { access_token: result.accessToken },
+            })
+            if (!cancelled) startSession(s)
+            return
+          }
+        } catch (e) {
+          if (!cancelled) setError((e as Error).message)
+        }
+      }
+      if (!token.current) {
+        if (!cancelled) setStatus('anonymous')
+        return
+      }
       try {
         const me = await api<User>('/auth/me')
         if (!cancelled) {
           setUser(me)
           setStatus('authenticated')
         }
-      } catch (e) {
-        if (!cancelled) {
-          setStatus('anonymous')
-          if (config.mode === 'oidc') setError((e as Error).message)
-        }
+      } catch {
+        if (!cancelled) clearSession()
       }
     }
-    if (config.mode === 'dev') {
-      if (localStorage.getItem(DEV_TOKEN_KEY)) loadMe()
-      return
-    }
-    let client: PublicClientApplication
-    // MSAL só é baixado quando o modo OIDC está ativo
-    import('@azure/msal-browser')
-      .then(({ PublicClientApplication }) => {
-        client = new PublicClientApplication({
-          auth: {
-            clientId: config.client_id!,
-            authority: `https://login.microsoftonline.com/${config.tenant_id}`,
-            redirectUri: window.location.origin,
-          },
-          cache: { cacheLocation: 'sessionStorage' },
-        })
-        msal.current = client
-        return client.initialize()
-      })
-      .then(() => client.handleRedirectPromise())
-      .then((result) => {
-        const acc = result?.account ?? client.getAllAccounts()[0] ?? null
-        account.current = acc
-        if (acc) {
-          client.setActiveAccount(acc)
-          return loadMe()
-        }
-        if (!cancelled) setStatus('anonymous')
-      })
-      .catch((e) => {
-        if (!cancelled) {
-          setStatus('error')
-          setError(String(e?.message ?? e))
-        }
-      })
+    boot()
     return () => {
       cancelled = true
     }
-  }, [config])
+  }, [clearSession, startSession])
 
-  const devLogin = useCallback(async (userId: number) => {
-    const r = await api<{ access_token: string; user: User }>('/auth/dev-login', {
-      method: 'POST',
-      json: { user_id: userId },
-    })
-    localStorage.setItem(DEV_TOKEN_KEY, r.access_token)
-    qc.clear()
-    setUser(r.user)
-    setStatus('authenticated')
-  }, [qc])
+  const passwordLogin = useCallback(
+    async (email: string, password: string) => {
+      startSession(await api<Session>('/auth/login', { method: 'POST', json: { email, password } }))
+    },
+    [startSession],
+  )
 
-  const oidcLogin = useCallback(async () => {
-    if (!msal.current || !config) return
-    await msal.current.loginRedirect({ scopes: [config.api_scope || `${config.client_id}/.default`] })
-  }, [config])
+  const devLogin = useCallback(
+    async (userId: number) => {
+      startSession(await api<Session>('/auth/dev-login', { method: 'POST', json: { user_id: userId } }))
+    },
+    [startSession],
+  )
 
-  const logout = useCallback(() => {
-    if (config?.mode === 'oidc' && msal.current) {
-      msal.current.logoutRedirect({ postLogoutRedirectUri: window.location.origin })
-      return
-    }
-    clearSession()
-  }, [config, clearSession])
+  const microsoftLogin = useCallback(async () => {
+    if (!tenant?.microsoft) return
+    msal.current ??= await createMsal(tenant)
+    await msal.current.loginRedirect({ scopes: msScopes(tenant), prompt: 'select_account' })
+  }, [tenant])
 
   const value = useMemo<AuthState>(
-    () => ({ status, mode: config?.mode ?? null, user, error, devLogin, oidcLogin, logout }),
-    [status, config, user, error, devLogin, oidcLogin, logout],
+    () => ({ status, tenant, user, error, passwordLogin, microsoftLogin, devLogin, startSession, logout: clearSession }),
+    [status, tenant, user, error, passwordLogin, microsoftLogin, devLogin, startSession, clearSession],
   )
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
 }

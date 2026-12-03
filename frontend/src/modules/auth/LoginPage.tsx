@@ -1,48 +1,124 @@
 import { useQuery } from '@tanstack/react-query'
 import { Loader2 } from 'lucide-react'
-import { useState } from 'react'
-import { toast } from 'sonner'
-import { Logo } from '@/components/layout/Logo'
+import { useState, type FormEvent } from 'react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
 import { api } from '@/lib/api'
 import { useAuth } from '@/lib/auth'
 import { initials } from '@/lib/format'
 import { ROLE_LABEL, type Role, type User } from '@/lib/types'
+import { AuthShell } from './AuthShell'
 
 const ROLE_ORDER: Role[] = ['funcionario', 'ti', 'admin']
 
-export function LoginPage() {
-  const { mode, devLogin, oidcLogin, error } = useAuth()
-
+function MicrosoftIcon() {
   return (
-    <div className="flex min-h-svh items-center justify-center bg-gradient-to-br from-background via-background to-accent/60 p-4">
-      <div className="w-full max-w-md space-y-6">
-        <div className="flex justify-center">
-          <Logo />
-        </div>
-        {mode === 'oidc' ? (
-          <Card>
-            <CardHeader>
-              <CardTitle>Entrar</CardTitle>
-              <CardDescription>Use sua conta corporativa Microsoft.</CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-3">
-              {error && <p className="text-sm text-destructive">{error}</p>}
-              <Button className="w-full" onClick={() => oidcLogin()}>
-                Entrar com Microsoft
-              </Button>
-            </CardContent>
-          </Card>
-        ) : (
-          <DevLogin onLogin={devLogin} />
-        )}
-      </div>
-    </div>
+    <svg viewBox="0 0 21 21" className="size-4" aria-hidden>
+      <path fill="#f25022" d="M1 1h9v9H1z" />
+      <path fill="#7fba00" d="M11 1h9v9h-9z" />
+      <path fill="#00a4ef" d="M1 11h9v9H1z" />
+      <path fill="#ffb900" d="M11 11h9v9h-9z" />
+    </svg>
   )
 }
 
-function DevLogin({ onLogin }: { onLogin: (id: number) => Promise<void> }) {
+export function LoginPage() {
+  const { tenant, passwordLogin, microsoftLogin, error } = useAuth()
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
+  const [pending, setPending] = useState<'password' | 'microsoft' | null>(null)
+  const [formError, setFormError] = useState<string | null>(null)
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault()
+    setPending('password')
+    setFormError(null)
+    try {
+      await passwordLogin(email.trim(), password)
+    } catch (err) {
+      setFormError((err as Error).message)
+      setPending(null)
+    }
+  }
+
+  const microsoft = async () => {
+    setPending('microsoft')
+    try {
+      await microsoftLogin()
+    } catch (err) {
+      setFormError((err as Error).message)
+      setPending(null)
+    }
+  }
+
+  return (
+    <AuthShell company={tenant?.name}>
+      <Card>
+        <CardHeader>
+          <CardTitle>Entrar</CardTitle>
+          <CardDescription>Acesse a central de TI da sua empresa.</CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          {tenant?.microsoft && (
+            <>
+              <Button variant="outline" className="w-full" onClick={microsoft} disabled={pending !== null}>
+                {pending === 'microsoft' ? <Loader2 className="animate-spin" /> : <MicrosoftIcon />}
+                Entrar com Microsoft
+              </Button>
+              <div className="flex items-center gap-3 text-xs text-muted-foreground">
+                <span className="h-px flex-1 bg-border" />
+                ou com e-mail
+                <span className="h-px flex-1 bg-border" />
+              </div>
+            </>
+          )}
+          <form onSubmit={submit} className="space-y-3">
+            <div className="space-y-1.5">
+              <Label htmlFor="email">E-mail</Label>
+              <Input
+                id="email"
+                type="email"
+                autoComplete="username"
+                required
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="password">Senha</Label>
+              <Input
+                id="password"
+                type="password"
+                autoComplete="current-password"
+                required
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+              />
+            </div>
+            {(formError || error) && (
+              <p role="alert" className="text-sm text-destructive">
+                {formError || error}
+              </p>
+            )}
+            <Button type="submit" className="w-full" disabled={pending !== null}>
+              {pending === 'password' && <Loader2 className="animate-spin" />}
+              Entrar
+            </Button>
+          </form>
+          <p className="text-center text-xs text-muted-foreground">
+            Sem acesso ou esqueceu a senha? Peça um link ao administrador da sua empresa.
+          </p>
+        </CardContent>
+      </Card>
+      {tenant?.dev_login && <DevLogin />}
+    </AuthShell>
+  )
+}
+
+function DevLogin() {
+  const { devLogin } = useAuth()
   const [pending, setPending] = useState<number | null>(null)
   const { data: users, isLoading } = useQuery({
     queryKey: ['dev-users'],
@@ -52,24 +128,23 @@ function DevLogin({ onLogin }: { onLogin: (id: number) => Promise<void> }) {
   const login = async (id: number) => {
     setPending(id)
     try {
-      await onLogin(id)
-    } catch (e) {
-      toast.error((e as Error).message)
+      await devLogin(id)
+    } catch {
       setPending(null)
     }
   }
 
   return (
-    <Card>
+    <Card className="border-dashed">
       <CardHeader>
-        <CardTitle>Login de desenvolvimento</CardTitle>
-        <CardDescription>Escolha um usuário para simular o acesso (AUTH_MODE=dev).</CardDescription>
+        <CardTitle className="text-base">Login de desenvolvimento</CardTitle>
+        <CardDescription>Simula o acesso sem senha (DEV_LOGIN=true). Desativado em produção.</CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
         {isLoading && <Loader2 className="mx-auto animate-spin text-muted-foreground" />}
         {users && users.length === 0 && (
           <p className="text-sm text-muted-foreground">
-            Nenhum usuário cadastrado. Rode <code className="rounded bg-muted px-1">python -m app.seed</code> no backend.
+            Nenhum usuário nesta empresa. Rode <code className="rounded bg-muted px-1">python -m app.seed</code> no backend.
           </p>
         )}
         {ROLE_ORDER.map((role) => {

@@ -4,43 +4,67 @@ from typing import Annotated, Literal
 from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
+DEV_SECRET = "dev-only-secret-change-me-0123456789abcdef"
+
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     app_env: Literal["development", "test", "production"] = "development"
-    database_url: str = "postgresql+asyncpg://sonand:sonand@localhost:5432/sonand"
+    # Conexão da aplicação: papel SEM BYPASSRLS (sujeito ao Row-Level Security)
+    database_url: str = "postgresql+asyncpg://sonand_app:sonand_app@localhost:5432/sonand"
+    # Conexão das migrations: dono das tabelas (DDL). Se vazio, usa database_url.
+    migrations_database_url: str = ""
+    app_db_role: str = "sonand_app"
+
+    # Multiempresa: cada empresa acessa <slug>.<base_domain>; console Sonand em admin.<base_domain>
+    base_domain: str = "localhost"
+    # Permite escolher a empresa pelo header X-Tenant (dev/testes). Desligado em produção.
+    allow_tenant_header: bool = False
 
     # Autenticação
-    auth_mode: Literal["dev", "oidc"] = "dev"
-    dev_jwt_secret: str = "dev-only-secret-change-me-0123456789abcdef"
-    dev_token_ttl_minutes: int = 60 * 12
-    oidc_tenant_id: str = ""
-    oidc_client_id: str = ""  # client id do app SPA (frontend)
-    oidc_audience: str = ""  # audience do token de API (ex.: api://<client-id-da-api>)
-    oidc_api_scope: str = ""  # escopo pedido pelo SPA (ex.: api://<client-id>/access_as_user)
-    # E-mails que viram admin no login OIDC (bootstrap do primeiro administrador)
-    bootstrap_admin_emails: Annotated[list[str], NoDecode] = []
+    secret_key: str = DEV_SECRET  # assina os tokens de sessão (JWT HS256)
+    session_ttl_minutes: int = 60 * 12
+    dev_login: bool = True  # login simulado (lista de usuários); proibido em produção
+    invite_ttl_hours: int = 72
+    max_failed_logins: int = 5
+    lockout_minutes: int = 15
+    # Microsoft Entra ID multi-tenant (um app registration da Sonand para todas as empresas)
+    ms_client_id: str = ""
+    ms_api_scope: str = ""  # ex.: api://<client-id>/access_as_user
+    ms_audience: str = ""  # audience do access token; padrão = ms_client_id
 
     # Storage de anexos
+    storage_backend: Literal["local", "s3"] = "local"
     upload_dir: str = "/data/uploads"
+    s3_bucket: str = ""
+    s3_endpoint_url: str = ""  # GCS: https://storage.googleapis.com
+    s3_region: str = ""
     max_upload_mb: int = 10
 
-    cors_origins: Annotated[list[str], NoDecode] = ["http://localhost:5173"]
+    # Servir o frontend compilado pela API (imagem única em produção)
+    static_dir: str = ""
 
-    @field_validator("cors_origins", "bootstrap_admin_emails", mode="before")
+    cors_origins: Annotated[list[str], NoDecode] = []
+
+    @field_validator("cors_origins", mode="before")
     @classmethod
-    def _split_origins(cls, v: object) -> object:
+    def _split(cls, v: object) -> object:
         if isinstance(v, str):
             return [o.strip() for o in v.split(",") if o.strip()]
         return v
 
     @model_validator(mode="after")
-    def _check_auth(self) -> "Settings":
-        if self.app_env == "production" and self.auth_mode == "dev":
-            raise ValueError("AUTH_MODE=dev não é permitido em produção")
-        if self.auth_mode == "oidc" and not (self.oidc_tenant_id and self.oidc_client_id):
-            raise ValueError("AUTH_MODE=oidc exige OIDC_TENANT_ID e OIDC_CLIENT_ID")
+    def _check(self) -> "Settings":
+        if self.app_env == "production":
+            if self.dev_login:
+                raise ValueError("DEV_LOGIN não é permitido em produção")
+            if self.allow_tenant_header:
+                raise ValueError("ALLOW_TENANT_HEADER não é permitido em produção")
+            if self.secret_key == DEV_SECRET or len(self.secret_key) < 32:
+                raise ValueError("Defina SECRET_KEY com pelo menos 32 caracteres em produção")
+        if self.storage_backend == "s3" and not self.s3_bucket:
+            raise ValueError("STORAGE_BACKEND=s3 exige S3_BUCKET")
         return self
 
     @property
@@ -48,12 +72,8 @@ class Settings(BaseSettings):
         return self.max_upload_mb * 1024 * 1024
 
     @property
-    def oidc_issuer(self) -> str:
-        return f"https://login.microsoftonline.com/{self.oidc_tenant_id}/v2.0"
-
-    @property
-    def oidc_jwks_url(self) -> str:
-        return f"https://login.microsoftonline.com/{self.oidc_tenant_id}/discovery/v2.0/keys"
+    def ms_enabled(self) -> bool:
+        return bool(self.ms_client_id)
 
 
 @lru_cache

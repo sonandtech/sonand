@@ -1,8 +1,6 @@
 from datetime import datetime, timedelta
 
-from sqlalchemy import text
-
-from app.core.db import SessionLocal
+from tests.conftest import owner_sql
 
 
 def dt(s: str) -> datetime:
@@ -100,11 +98,7 @@ async def test_breached_filter_dashboard_and_order(ana, carla, clock, always_on)
 
 async def test_legacy_ticket_without_sla(ana, carla):
     t = await ana.new_ticket()
-    async with SessionLocal() as db:
-        await db.execute(
-            text("UPDATE tickets SET first_response_due_at=NULL, resolution_due_at=NULL")
-        )
-        await db.commit()
+    await owner_sql("UPDATE tickets SET first_response_due_at=NULL, resolution_due_at=NULL")
     d = (await carla.get(f"/api/tickets/{t['id']}")).json()
     assert d["sla"]["state"] == "none"
     r = await carla.patch(f"/api/tickets/{t['id']}", json={"status": "resolved"})

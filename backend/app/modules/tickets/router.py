@@ -4,11 +4,10 @@ from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, File, Form, Query, UploadFile
 from fastapi.responses import StreamingResponse
-from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.db import get_db
 from app.core.security import AdminUser, CurrentUser, StaffUser
 from app.core.storage import Storage, get_storage
+from app.core.tenancy import TenantDB
 from app.modules.tickets import metrics, service
 from app.modules.tickets.models import Category, Priority, Status
 from app.modules.tickets.schemas import (
@@ -25,7 +24,7 @@ from app.modules.tickets.schemas import (
 
 router = APIRouter(prefix="/api/tickets", tags=["tickets"])
 
-DB = Annotated[AsyncSession, Depends(get_db)]
+DB = TenantDB  # sessão já restrita à empresa do subdomínio (RLS)
 Store = Annotated[Storage, Depends(get_storage)]
 
 

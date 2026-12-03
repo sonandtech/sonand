@@ -5,6 +5,7 @@ services:
       POSTGRES_USER: ${POSTGRES_USER:-sonand}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-sonand}
       POSTGRES_DB: ${POSTGRES_DB:-sonand}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:-sonand_app}
     ports:
       - "5432:5432"
     volumes:
@@ -19,8 +20,11 @@ services:
     build: ./backend
     env_file: .env
     environment:
-      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-sonand}:${POSTGRES_PASSWORD:-sonand}@db:5432/${POSTGRES_DB:-sonand}
-      TEST_DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-sonand}:${POSTGRES_PASSWORD:-sonand}@db:5432/sonand_test
+      # API conecta com o papel sem privilégios (RLS ativo); migrations com o dono
+      DATABASE_URL: postgresql+asyncpg://sonand_app:${APP_DB_PASSWORD:-sonand_app}@db:5432/${POSTGRES_DB:-sonand}
+      MIGRATIONS_DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-sonand}:${POSTGRES_PASSWORD:-sonand}@db:5432/${POSTGRES_DB:-sonand}
+      TEST_DATABASE_URL: postgresql+asyncpg://sonand_app:${APP_DB_PASSWORD:-sonand_app}@db:5432/sonand_test
+      TEST_MIGRATIONS_DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-sonand}:${POSTGRES_PASSWORD:-sonand}@db:5432/sonand_test
       UPLOAD_DIR: /data/uploads
     command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
     ports:
