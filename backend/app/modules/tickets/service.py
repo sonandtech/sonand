@@ -283,6 +283,11 @@ async def get_ticket_for_user(db: AsyncSession, ticket_id: int, user: User) -> T
 _NUMBER_RE = re.compile(r"^(?:son-?)?0*(\d{1,9})$", re.IGNORECASE)
 
 
+def _day_start(d: date) -> datetime:
+    """Meia-noite do dia no horário de Brasília (filtros por data de abertura)."""
+    return datetime.combine(d, time.min, LOCAL_TZ)
+
+
 async def list_tickets(db: AsyncSession, user: User, f: TicketFilters) -> tuple[list[Ticket], int]:
     stmt = _visible_to(select(Ticket), user)
     if f.status:
@@ -305,6 +310,10 @@ async def list_tickets(db: AsyncSession, user: User, f: TicketFilters) -> tuple[
         if m := _NUMBER_RE.match(q):
             conds.append(Ticket.number == int(m.group(1)))
         stmt = stmt.where(or_(*conds))
+    if f.created_from:
+        stmt = stmt.where(Ticket.created_at >= _day_start(f.created_from))
+    if f.created_to:
+        stmt = stmt.where(Ticket.created_at < _day_start(f.created_to + timedelta(days=1)))
     now = utcnow()
     if f.sla == "breached":
         stmt = stmt.where(sla_breached_clause(now))

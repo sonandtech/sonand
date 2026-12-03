@@ -1,4 +1,6 @@
-from tests.conftest import PDF, PNG
+from datetime import UTC, datetime
+
+from tests.conftest import PDF, PNG, owner_sql
 
 
 async def test_create_ticket_generates_code_and_audit(ana):
@@ -200,6 +202,27 @@ async def test_filters_search_and_pagination(ana, carla):
     assert len(r["items"]) == 2
     assert r["items"][0]["code"] == "SON-0002"  # mais recentes primeiro
     assert (await carla.get("/api/tickets", params={"assignee": "x"})).status_code == 400
+
+
+async def test_filter_by_created_date(ana, carla):
+    old = await ana.new_ticket(title="Antigo")
+    mid = await ana.new_ticket(title="Do meio")
+    await ana.new_ticket(title="Hoje")
+    # 02:30 UTC do dia 11 ainda é dia 10 no horário de Brasília
+    sql = "UPDATE tickets SET created_at = :at WHERE id = :id"
+    await owner_sql(sql, {"at": datetime(2026, 11, 1, 15, tzinfo=UTC), "id": old["id"]})
+    await owner_sql(sql, {"at": datetime(2026, 11, 11, 2, 30, tzinfo=UTC), "id": mid["id"]})
+
+    async def titles(**params):
+        r = await carla.get("/api/tickets", params=params)
+        assert r.status_code == 200, r.text
+        return sorted(t["title"] for t in r.json()["items"])
+
+    assert await titles(created_from="2026-11-01", created_to="2026-11-10") == ["Antigo", "Do meio"]
+    assert await titles(created_from="2026-11-02", created_to="2026-11-10") == ["Do meio"]
+    assert await titles(created_to="2026-11-09") == ["Antigo"]
+    assert await titles(created_from="2026-11-11") == ["Hoje"]
+    assert (await carla.get("/api/tickets", params={"created_from": "ontem"})).status_code == 422
 
 
 async def test_dashboard_counts(ana, carla):

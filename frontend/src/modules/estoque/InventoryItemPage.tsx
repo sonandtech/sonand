@@ -38,7 +38,7 @@ export function InventoryItemPage() {
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <p className="font-mono text-xs text-muted-foreground">{item.sku}</p>
-          <h1 className="text-2xl font-semibold tracking-tight">
+          <h1 className="text-3xl font-semibold">
             {item.name} {!item.is_active && <Badge variant="outline">Inativo</Badge>}
           </h1>
           <p className="text-sm text-muted-foreground">

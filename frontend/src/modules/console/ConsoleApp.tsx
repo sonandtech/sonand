@@ -452,19 +452,19 @@ function Companies({ user, onLogout }: { user: PlatformUser; onLogout: () => voi
   })
   return (
     <div className="min-h-svh">
-      <header className="flex h-16 items-center gap-3 border-b bg-sidebar px-4 text-sidebar-accent-foreground sm:px-6">
+      <header className="flex h-16 items-center gap-3 border-b bg-card px-4 sm:px-6">
         <Logo />
-        <span className="rounded bg-white/10 px-2 py-0.5 text-xs tracking-wide uppercase">Console</span>
+        <span className="rounded-full bg-accent px-2.5 py-0.5 text-xs font-semibold tracking-wide text-accent-foreground uppercase">Console</span>
         <div className="flex-1" />
         <span className="hidden text-sm sm:block">{user.name}</span>
-        <Button variant="ghost" size="sm" className="text-sidebar-accent-foreground hover:bg-white/10" onClick={onLogout}>
+        <Button variant="ghost" size="sm" onClick={onLogout}>
           <LogOut /> Sair
         </Button>
       </header>
       <main className="mx-auto max-w-6xl space-y-5 px-4 py-6 sm:px-6">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
-            <h1 className="text-2xl font-semibold tracking-tight">Empresas</h1>
+            <h1 className="text-3xl font-semibold">Empresas</h1>
             <p className="text-sm text-muted-foreground">
               Cada empresa tem endereço, usuários e dados próprios, isolados das demais.
             </p>

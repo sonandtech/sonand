@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { Toaster } from '@/components/ui/sonner'
 import { ApiError } from '@/lib/api'
 import { AuthProvider } from '@/lib/auth'
+import { initTheme } from '@/lib/theme'
 import { App } from './App'
 import { ConsoleApp } from '@/modules/console/ConsoleApp'
 import { isConsoleHost } from '@/modules/console/types'
@@ -17,6 +18,8 @@ const queryClient = new QueryClient({
     },
   },
 })
+
+initTheme()
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

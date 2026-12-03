@@ -1,12 +1,15 @@
 import { Fragment, useEffect, useMemo, useState } from 'react'
-import { Link, useNavigate, useSearchParams } from 'react-router-dom'
-import { Inbox, Plus, Search, X } from 'lucide-react'
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
+import { CalendarDays, Inbox, Plus, Search, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { useCurrentUser } from '@/lib/auth'
+import { cn } from '@/lib/utils'
 import { formatDateTime, formatRelative } from '@/lib/format'
 import { isStaff } from '@/lib/types'
 import { useStaffUsers, useTickets } from '../api'
@@ -14,12 +17,11 @@ import { SlaIndicator } from '../components/SlaIndicator'
 import { PriorityLabel, StatusBadge } from '../components/badges'
 import { DashboardCards } from '../components/DashboardCards'
 import { Pagination } from '../components/Pagination'
-import { CATEGORIES, CATEGORY_LABEL, PRIORITIES, PRIORITY_LABEL, STATUSES, STATUS_LABEL } from '../labels'
+import { DATE_PRESETS, presetRange, rangeLabel, STATUS_TABS, statusesFor } from '../filters'
+import { CATEGORIES, CATEGORY_LABEL, PRIORITIES, PRIORITY_LABEL } from '../labels'
 import type { Category, Priority, Status, TicketFilters } from '../types'
 
 const ALL = '__all__'
-const ACTIVE = 'active'
-const ACTIVE_STATUSES: Status[] = ['open', 'in_progress', 'waiting_user']
 const PAGE_SIZE = 20
 
 export function TicketsListPage() {
@@ -32,26 +34,31 @@ export function TicketsListPage() {
   const statusParam = params.get('status') ?? ''
   const filters: TicketFilters = useMemo(
     () => ({
-      status: statusParam === ACTIVE ? ACTIVE_STATUSES : statusParam ? [statusParam as Status] : undefined,
+      status: statusesFor(statusParam),
       category: params.get('category') ? [params.get('category') as Category] : undefined,
       priority: params.get('priority') ? [params.get('priority') as Priority] : undefined,
       assignee: params.get('assignee') ?? undefined,
       q: params.get('q') ?? undefined,
       sla: (params.get('sla') as TicketFilters['sla']) ?? undefined,
       order: (params.get('order') as TicketFilters['order']) ?? undefined,
+      created_from: params.get('de') ?? undefined,
+      created_to: params.get('ate') ?? undefined,
       page: Number(params.get('page') ?? 1),
       page_size: PAGE_SIZE,
     }),
     [params, statusParam],
   )
 
-  const setParam = (key: string, value: string | undefined) => {
+  const setParam = (key: string, value: string | undefined) => setMany({ [key]: value })
+  const setMany = (values: Record<string, string | undefined>) => {
     setParams(
       (prev) => {
         const next = new URLSearchParams(prev)
-        if (value) next.set(key, value)
-        else next.delete(key)
-        if (key !== 'page') next.delete('page')
+        for (const [key, value] of Object.entries(values)) {
+          if (value) next.set(key, value)
+          else next.delete(key)
+        }
+        if (!('page' in values)) next.delete('page')
         return next
       },
       { replace: true },
@@ -69,13 +76,23 @@ export function TicketsListPage() {
 
   const { data, isLoading, isError, error } = useTickets(filters)
   const { data: staffUsers } = useStaffUsers(staff)
-  const hasFilters = ['status', 'category', 'priority', 'assignee', 'q', 'sla'].some((k) => params.get(k))
+  const hasFilters = ['status', 'category', 'priority', 'assignee', 'q', 'sla', 'de', 'ate'].some((k) => params.get(k))
+
+  // "Por data" no menu lateral abre o seletor de período
+  const location = useLocation()
+  const wantsDate = (location.state as { openDate?: boolean } | null)?.openDate
+  const [dateOpen, setDateOpen] = useState(false)
+  const [seenKey, setSeenKey] = useState<string | null>(wantsDate ? null : location.key)
+  if (location.key !== seenKey) {
+    setSeenKey(location.key)
+    if (wantsDate) setDateOpen(true)
+  }
 
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">{staff ? 'Chamados' : 'Meus chamados'}</h1>
+          <h1 className="text-3xl font-semibold">{staff ? 'Chamados' : 'Meus chamados'}</h1>
           <p className="text-sm text-muted-foreground">
             {staff ? 'Painel de atendimento da TI' : 'Acompanhe suas solicitações para a TI'}
           </p>
@@ -89,12 +106,42 @@ export function TicketsListPage() {
 
       {staff && (
         <DashboardCards
-          active={statusParam && statusParam !== ACTIVE ? (statusParam as Status) : undefined}
+          active={statusParam ? (statusParam as Status) : undefined}
           onSelect={(s) => setParam('status', s)}
           slaActive={params.get('sla') === 'breached'}
           onSlaSelect={(on) => setParam('sla', on ? 'breached' : undefined)}
         />
       )}
+
+      <div className="flex flex-wrap items-center gap-2" role="tablist" aria-label="Status">
+        {STATUS_TABS.map((t) => {
+          const on = statusParam === t.key
+          return (
+            <button
+              key={t.key}
+              type="button"
+              role="tab"
+              aria-selected={on}
+              onClick={() => setParam('status', t.key || undefined)}
+              className={cn(
+                'h-9 rounded-full border px-4 text-sm font-medium transition-all duration-200 active:scale-95',
+                on
+                  ? 'border-primary bg-primary text-primary-foreground shadow-sm shadow-primary/20'
+                  : 'bg-card text-foreground hover:border-primary/40 hover:text-primary',
+              )}
+            >
+              {t.label}
+            </button>
+          )
+        })}
+        <DateFilter
+          from={params.get('de')}
+          to={params.get('ate')}
+          open={dateOpen}
+          onOpenChange={setDateOpen}
+          onChange={(from, to) => setMany({ de: from, ate: to })}
+        />
+      </div>
 
       <div className="flex flex-wrap items-center gap-2">
         <div className="relative w-full sm:w-80">
@@ -107,13 +154,6 @@ export function TicketsListPage() {
             aria-label="Buscar chamados"
           />
         </div>
-        <FilterSelect
-          label="Status"
-          value={statusParam}
-          onChange={(v) => setParam('status', v)}
-          options={[[ACTIVE, 'Ativos (não resolvidos)'], ...STATUSES.map((s) => [s, STATUS_LABEL[s]] as [string, string])]}
-          separatorAfter={0}
-        />
         <FilterSelect
           label="Categoria"
           value={params.get('category') ?? ''}
@@ -175,7 +215,7 @@ export function TicketsListPage() {
         )}
       </div>
 
-      <div className="rounded-xl border bg-card shadow-xs">
+      <div className="overflow-hidden rounded-2xl border bg-card shadow-xs">
         <Table>
           <TableHeader>
             <TableRow className="hover:bg-transparent">
@@ -199,7 +239,7 @@ export function TicketsListPage() {
                 </TableRow>
               ))}
             {data?.items.map((t) => (
-              <TableRow key={t.id} className="cursor-pointer" onClick={() => navigate(`/tickets/${t.id}`)}>
+              <TableRow key={t.id} className="cursor-pointer transition-colors hover:bg-accent/40" onClick={() => navigate(`/tickets/${t.id}`)}>
                 <TableCell className="font-mono text-xs text-muted-foreground">{t.code}</TableCell>
                 <TableCell className="max-w-md whitespace-normal">
                   <Link to={`/tickets/${t.id}`} className="font-medium hover:underline" onClick={(e) => e.stopPropagation()}>
@@ -275,5 +315,80 @@ function FilterSelect({
         ))}
       </SelectContent>
     </Select>
+  )
+}
+
+function DateFilter({
+  from,
+  to,
+  open,
+  onOpenChange,
+  onChange,
+}: {
+  from: string | null
+  to: string | null
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  onChange: (from: string | undefined, to: string | undefined) => void
+}) {
+  const label = rangeLabel(from, to)
+  return (
+    <Popover open={open} onOpenChange={onOpenChange}>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          className={cn(
+            'group inline-flex h-9 items-center gap-2 rounded-full border px-4 text-sm font-medium transition-all duration-200 active:scale-95',
+            label ? 'border-primary bg-accent text-accent-foreground' : 'bg-card hover:border-primary/40 hover:text-primary',
+          )}
+        >
+          <CalendarDays className="size-4 group-hover:animate-pop" />
+          {label ?? 'Data'}
+        </button>
+      </PopoverTrigger>
+      <PopoverContent className="w-80 space-y-4">
+        <div>
+          <p className="font-medium text-heading">Data de abertura</p>
+          <p className="text-xs text-muted-foreground">Mostra os chamados abertos no período.</p>
+        </div>
+        <div className="grid grid-cols-2 gap-2">
+          {DATE_PRESETS.map((p) => {
+            const r = presetRange(p.key)
+            const on = from === r.from && to === r.to
+            return (
+              <button
+                key={p.key}
+                type="button"
+                onClick={() => onChange(r.from, r.to)}
+                className={cn(
+                  'h-9 rounded-lg border text-sm transition-colors',
+                  on ? 'border-primary bg-primary text-primary-foreground' : 'hover:border-primary/40 hover:bg-accent',
+                )}
+              >
+                {p.label}
+              </button>
+            )
+          })}
+        </div>
+        <div className="grid grid-cols-2 gap-3">
+          <div className="space-y-1.5">
+            <Label htmlFor="date-from">De</Label>
+            <Input id="date-from" type="date" value={from ?? ''} max={to ?? undefined} onChange={(e) => onChange(e.target.value || undefined, to ?? undefined)} />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="date-to">Até</Label>
+            <Input id="date-to" type="date" value={to ?? ''} min={from ?? undefined} onChange={(e) => onChange(from ?? undefined, e.target.value || undefined)} />
+          </div>
+        </div>
+        <div className="flex justify-between">
+          <Button variant="ghost" size="sm" disabled={!label} onClick={() => onChange(undefined, undefined)}>
+            Limpar data
+          </Button>
+          <Button size="sm" onClick={() => onOpenChange(false)}>
+            Pronto
+          </Button>
+        </div>
+      </PopoverContent>
+    </Popover>
   )
 }

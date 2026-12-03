@@ -111,6 +111,8 @@ class TicketFilters(BaseModel):
     q: str | None = None
     sla: Literal["breached", "due_soon"] | None = None
     order: Literal["updated", "sla"] = "updated"
+    created_from: date | None = None  # dia de abertura, inclusive (horário de Brasília)
+    created_to: date | None = None
     page: int = Field(1, ge=1)
     page_size: int = Field(20, ge=1, le=100)
 

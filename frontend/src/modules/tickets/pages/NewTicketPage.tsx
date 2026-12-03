@@ -57,7 +57,7 @@ export function NewTicketPage() {
             <ArrowLeft /> Voltar para chamados
           </Link>
         </Button>
-        <h1 className="mt-1 text-2xl font-semibold tracking-tight">Novo chamado</h1>
+        <h1 className="mt-1 text-3xl font-semibold">Novo chamado</h1>
         <p className="text-sm text-muted-foreground">Conte para a TI o que você precisa. Você acompanha tudo por aqui.</p>
       </div>
 

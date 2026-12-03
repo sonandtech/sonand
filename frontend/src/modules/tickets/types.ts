@@ -95,6 +95,8 @@ export interface TicketFilters {
   q?: string
   sla?: 'breached' | 'due_soon'
   order?: 'updated' | 'sla'
+  created_from?: string
+  created_to?: string
   page?: number
   page_size?: number
 }

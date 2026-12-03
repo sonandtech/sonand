@@ -71,7 +71,7 @@ Campos do chamado: número sequencial legível por empresa (ex. SON-0001, prefix
 - **Status:** Aberto → Em andamento → Aguardando usuário → Resolvido → Fechado (reabrir permitido a partir de Resolvido)
 - **Mensagens:** histórico por chamado; mensagens com flag `interna` são visíveis apenas para ti/admin.
 - **Anexos:** imagens e PDF, até 10 MB, via camada de storage abstrata: disco local (`/data/uploads`) ou S3/GCS (`STORAGE_BACKEND=s3`).
-- **Painel TI:** contadores (Abertos, Em andamento, Aguardando usuário, Resolvidos hoje), tabela com filtros por status/categoria/prioridade/responsável, busca por texto e paginação.
+- **Painel TI:** contadores (Abertos, Em andamento, Aguardando usuário, Resolvidos hoje), abas de status (Todos, Abertos, Em andamento, Aguardando, Resolvidos), filtro por data de abertura (`created_from`/`created_to`, dias no horário de Brasília), filtros por categoria/prioridade/responsável, busca por texto e paginação. Os mesmos atalhos aparecem sob "Tickets" no menu lateral.
 - Toda mudança de status/responsável gera registro no histórico do chamado (auditoria).
 
 ### SLA e métricas
@@ -109,7 +109,9 @@ Campos do chamado: número sequencial legível por empresa (ex. SON-0001, prefix
 - Datas no banco em UTC; exibição em America/Sao_Paulo.
 - Toda alteração de schema via migration Alembic — nunca `create_all` em produção.
 - Segredos só em `.env` (nunca commitados); manter `.env.example` atualizado.
-- Identidade visual Sonand: azul-petróleo como cor principal, grafite para textos, fundo claro; layout com menu lateral (Tickets, Estoque, Acessos, Contas a Pagar).
+- Identidade visual Sonand (direção "Oceano"): azul `#1d5fd6` como cor principal, coral `#f2706a` só como detalhe, textos azul-grafite, fundo claro; títulos em Outfit, textos em Inter (fontes empacotadas via @fontsource, sem CDN). Cores **sempre** pelas variáveis de `src/index.css` (`bg-primary`, `text-heading`, `bg-accent`…), nunca hex solto: o modo escuro (`.dark`) troca só as variáveis.
+- Tema claro/escuro/automático em `lib/theme.ts` (salvo no navegador; `public/theme-init.js` aplica antes de desenhar, pois a CSP bloqueia script inline).
+- Menu lateral recolhível (`components/layout/AppLayout.tsx`): só ícones, abre ao passar o mouse e pode ser fixado. Ícones animam no hover (`animate-wiggle`, `hop`, `turn`, `nudge`, `pop`, `ring` em `index.css`); `prefers-reduced-motion` desliga as animações.
 - Antes de concluir uma tarefa: rodar testes e lint (ruff no backend, eslint no frontend).
 
 ## Comandos

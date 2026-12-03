@@ -59,7 +59,7 @@ export function SlaSettingsPage() {
   return (
     <div className="max-w-3xl space-y-5">
       <div>
-        <h1 className="text-2xl font-semibold tracking-tight">SLA</h1>
+        <h1 className="text-3xl font-semibold">SLA</h1>
         <p className="text-sm text-muted-foreground">
           Prazos por prioridade, contados em horário útil. Alterações valem para chamados novos e mudanças de prioridade.
         </p>

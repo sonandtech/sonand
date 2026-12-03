@@ -51,7 +51,7 @@ export function TicketDetailPage() {
           <span className="font-mono text-sm text-muted-foreground">{ticket.code}</span>
           <StatusBadge status={ticket.status} />
         </div>
-        <h1 className="mt-1 text-2xl font-semibold tracking-tight">{ticket.title}</h1>
+        <h1 className="mt-1 text-3xl font-semibold">{ticket.title}</h1>
       </div>
 
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_18rem]">

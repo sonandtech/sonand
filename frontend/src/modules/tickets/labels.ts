@@ -32,8 +32,8 @@ export const STATUS_ACTION: Record<Status, string> = {
 }
 
 export const STATUS_STYLE: Record<Status, string> = {
-  open: 'bg-sky-50 text-sky-800 border-sky-200',
-  in_progress: 'bg-teal-50 text-teal-800 border-teal-200',
+  open: 'bg-accent text-accent-foreground border-primary/20',
+  in_progress: 'bg-violet-50 text-violet-800 border-violet-200',
   waiting_user: 'bg-amber-50 text-amber-800 border-amber-200',
   resolved: 'bg-emerald-50 text-emerald-800 border-emerald-200',
   closed: 'bg-zinc-100 text-zinc-600 border-zinc-200',

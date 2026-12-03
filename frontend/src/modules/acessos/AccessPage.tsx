@@ -57,7 +57,7 @@ function StaffAccessPage({ admin }: { admin: boolean }) {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Acessos</h1>
+        <h1 className="text-3xl font-semibold">Acessos</h1>
         <p className="text-sm text-muted-foreground">Portas (Control iD), grupos e licenças do Microsoft 365.</p>
       </div>
 
@@ -266,7 +266,7 @@ function MyAccessPage() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Meus acessos</h1>
+        <h1 className="text-3xl font-semibold">Meus acessos</h1>
         <p className="text-sm text-muted-foreground">
           Portas, sistemas e licenças liberados para você. Precisa de outro?{' '}
           <Link to="/tickets/novo" className="text-primary hover:underline">

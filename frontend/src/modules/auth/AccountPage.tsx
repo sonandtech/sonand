@@ -113,7 +113,7 @@ export function AccountPage() {
   return (
     <div className="max-w-3xl space-y-5">
       <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Minha conta</h1>
+        <h1 className="text-3xl font-semibold">Minha conta</h1>
         <p className="text-sm text-muted-foreground">Seus dados de acesso em {tenant?.name}.</p>
       </div>
 

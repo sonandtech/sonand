@@ -98,7 +98,7 @@ export function PayablesListPage() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Contas a Pagar</h1>
+          <h1 className="text-3xl font-semibold">Contas a Pagar</h1>
           <p className="text-sm text-muted-foreground">Boletos e faturas da TI, lidos da caixa de e-mail.</p>
         </div>
         <div className="flex flex-wrap gap-2">

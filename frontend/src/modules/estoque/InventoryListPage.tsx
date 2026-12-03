@@ -58,7 +58,7 @@ export function InventoryListPage() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Estoque</h1>
+          <h1 className="text-3xl font-semibold">Estoque</h1>
           <p className="text-sm text-muted-foreground">Itens de TI, saldos e movimentações.</p>
         </div>
         <Button onClick={() => setCreating((v) => !v)} variant={creating ? 'outline' : 'default'}>

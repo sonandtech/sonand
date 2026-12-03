@@ -98,7 +98,7 @@ export function MetricsPage() {
     <div className="space-y-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Métricas de atendimento</h1>
+          <h1 className="text-3xl font-semibold">Métricas de atendimento</h1>
           <p className="text-sm text-muted-foreground">
             {user.role === 'admin' ? 'Desempenho por operador e cumprimento de SLA' : 'Seus números e o total da equipe'}
           </p>

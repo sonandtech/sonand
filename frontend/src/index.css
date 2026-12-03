@@ -1,34 +1,100 @@
 @import 'tailwindcss';
 @import 'tw-animate-css';
+@import '@fontsource-variable/inter';
+@import '@fontsource-variable/outfit';
 
 @custom-variant dark (&:is(.dark *));
 
-/* Identidade Sonand: azul-petróleo (primária), grafite (texto), fundo claro */
+/* Identidade Sonand · Oceano: azul limpo (primária), coral (detalhe), fundo claro.
+   O modo escuro troca só as variáveis; os componentes não mudam. */
 :root {
-  --radius: 0.5rem;
-  --background: oklch(0.985 0.003 220);
-  --foreground: oklch(0.27 0.012 250);
-  --card: oklch(1 0 0);
+  --radius: 0.625rem;
+  --background: #f7f8fa;
+  --foreground: #25304a;
+  --heading: #14213d;
+  --card: #ffffff;
   --card-foreground: var(--foreground);
-  --popover: oklch(1 0 0);
+  --popover: #ffffff;
   --popover-foreground: var(--foreground);
-  --primary: oklch(0.43 0.075 205);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.955 0.01 215);
-  --secondary-foreground: oklch(0.3 0.03 220);
-  --muted: oklch(0.96 0.005 230);
-  --muted-foreground: oklch(0.5 0.015 250);
-  --accent: oklch(0.94 0.025 205);
-  --accent-foreground: oklch(0.32 0.06 205);
-  --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.91 0.008 230);
-  --input: oklch(0.9 0.01 230);
-  --ring: oklch(0.55 0.08 205);
-  --sidebar: oklch(0.3 0.045 215);
-  --sidebar-foreground: oklch(0.9 0.015 210);
-  --sidebar-accent: oklch(0.37 0.055 210);
-  --sidebar-accent-foreground: oklch(0.99 0 0);
-  --sidebar-muted: oklch(0.68 0.03 210);
+  --primary: #1d5fd6;
+  --primary-foreground: #ffffff;
+  --secondary: #eef1f6;
+  --secondary-foreground: #25304a;
+  --muted: #f1f3f7;
+  --muted-foreground: #5d6880;
+  --accent: #e6eefc;
+  --accent-foreground: #174db0;
+  --coral: #f2706a;
+  --destructive: #dc2626;
+  --border: #e3e7ee;
+  --input: #d6dce6;
+  --ring: #1d5fd6;
+  --sidebar: #ffffff;
+  --sidebar-foreground: #3a4660;
+  --sidebar-accent: #e6eefc;
+  --sidebar-accent-foreground: #174db0;
+  --sidebar-muted: #7a859b;
+  --shadow-color: 220 40% 20%;
+  color-scheme: light;
+}
+
+.dark {
+  --background: #0c1220;
+  --foreground: #d5ddec;
+  --heading: #f2f5fb;
+  --card: #131d33;
+  --popover: #16213a;
+  --primary: #6ea0ff;
+  --primary-foreground: #0b1a3a;
+  --secondary: #1b2742;
+  --secondary-foreground: #d5ddec;
+  --muted: #18223a;
+  --muted-foreground: #94a1ba;
+  --accent: #1a2b4d;
+  --accent-foreground: #a9c6ff;
+  --coral: #ff8f88;
+  --destructive: #f05252;
+  --border: #24314f;
+  --input: #2c3a5a;
+  --ring: #6ea0ff;
+  --sidebar: #0f172a;
+  --sidebar-foreground: #c3cde0;
+  --sidebar-accent: #1a2b4d;
+  --sidebar-accent-foreground: #cfe0ff;
+  --sidebar-muted: #7f8ba3;
+  --shadow-color: 220 60% 2%;
+  color-scheme: dark;
+
+  /* Tons claros/escuros usados em etiquetas e avisos viram versões escuras */
+  --color-red-50: #2a1418;
+  --color-red-200: #5c2328;
+  --color-red-300: #7a2a30;
+  --color-red-600: #f87171;
+  --color-red-700: #fca5a5;
+  --color-amber-50: #2a200b;
+  --color-amber-100: #3a2c0d;
+  --color-amber-200: #5a4312;
+  --color-amber-300: #7a5a14;
+  --color-amber-600: #fbbf24;
+  --color-amber-700: #fcd34d;
+  --color-amber-800: #fde68a;
+  --color-amber-900: #fef3c7;
+  --color-emerald-50: #0d2a20;
+  --color-emerald-200: #1a4a37;
+  --color-emerald-700: #6ee7b7;
+  --color-emerald-800: #a7f3d0;
+  --color-sky-50: #0d2236;
+  --color-sky-200: #1b3c5c;
+  --color-sky-700: #7dd3fc;
+  --color-sky-800: #bae6fd;
+  --color-sky-900: #e0f2fe;
+  --color-violet-50: #221a3d;
+  --color-violet-200: #3d2f6b;
+  --color-violet-800: #c4b5fd;
+  --color-zinc-100: #1e2840;
+  --color-zinc-200: #2c3a5a;
+  --color-zinc-500: #94a1ba;
+  --color-zinc-600: #b4bfd3;
 }
 
 @theme inline {
@@ -59,7 +125,56 @@
   --color-sidebar-accent: var(--sidebar-accent);
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
   --color-sidebar-muted: var(--sidebar-muted);
-  --font-sans: 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --color-heading: var(--heading);
+  --color-coral: var(--coral);
+  --font-display: 'Outfit Variable', 'Inter Variable', ui-sans-serif, system-ui, sans-serif;
+  --font-sans: 'Inter Variable', 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+}
+
+@theme {
+  --animate-wiggle: wiggle 0.5s ease-in-out;
+  --animate-hop: hop 0.45s cubic-bezier(0.3, 1.6, 0.5, 1);
+  --animate-turn: turn 0.6s cubic-bezier(0.3, 1.4, 0.5, 1);
+  --animate-nudge: nudge 0.45s ease-in-out;
+  --animate-pop: pop 0.35s cubic-bezier(0.3, 1.6, 0.5, 1);
+  --animate-ring: ring 0.6s ease-in-out;
+  --animate-rise: rise 0.35s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+
+  @keyframes wiggle {
+    0%, 100% { transform: rotate(0); }
+    25% { transform: rotate(-12deg); }
+    50% { transform: rotate(10deg); }
+    75% { transform: rotate(-5deg); }
+  }
+  @keyframes hop {
+    0%, 100% { transform: translateY(0); }
+    45% { transform: translateY(-4px) scale(1.06); }
+  }
+  @keyframes turn {
+    from { transform: rotate(0); }
+    to { transform: rotate(90deg); }
+  }
+  @keyframes nudge {
+    0%, 100% { transform: translateX(0); }
+    40% { transform: translateX(3px); }
+    70% { transform: translateX(-1px); }
+  }
+  @keyframes pop {
+    0% { transform: scale(1); }
+    50% { transform: scale(1.18); }
+    100% { transform: scale(1); }
+  }
+  @keyframes ring {
+    0%, 100% { transform: rotate(0); }
+    20% { transform: rotate(14deg); }
+    40% { transform: rotate(-12deg); }
+    60% { transform: rotate(8deg); }
+    80% { transform: rotate(-4deg); }
+  }
+  @keyframes rise {
+    from { opacity: 0; transform: translateY(6px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
 }
 
 @layer base {
@@ -68,5 +183,26 @@
   }
   body {
     @apply bg-background text-foreground antialiased;
+    font-feature-settings: 'cv11', 'ss01';
+  }
+  h1, h2, h3 {
+    font-family: var(--font-display);
+    color: var(--heading);
+    letter-spacing: -0.015em;
+  }
+  /* troca de tema suave, sem animar a carga da página */
+  html.theme-ready body,
+  html.theme-ready .bg-card,
+  html.theme-ready .bg-sidebar,
+  html.theme-ready .bg-background {
+    transition: background-color 0.25s ease, color 0.25s ease, border-color 0.25s ease;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
   }
 }

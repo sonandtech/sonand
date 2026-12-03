@@ -40,6 +40,8 @@ async def list_tickets(
     q: str | None = None,
     sla: Literal["breached", "due_soon"] | None = None,
     order: Literal["updated", "sla"] = "updated",
+    created_from: date | None = None,
+    created_to: date | None = None,
     page: Annotated[int, Query(ge=1)] = 1,
     page_size: Annotated[int, Query(ge=1, le=100)] = 20,
 ):
@@ -51,6 +53,8 @@ async def list_tickets(
         q=q,
         sla=sla,
         order=order,
+        created_from=created_from,
+        created_to=created_to,
         page=page,
         page_size=page_size,
     )
