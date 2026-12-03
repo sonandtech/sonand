@@ -65,7 +65,7 @@ BACKEND = Path(__file__).resolve().parent.parent
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 64
 PDF = b"%PDF-1.4\n" + b"0" * 64
 TABLES = (
-    "bills, payables_settings, access_grants, access_resources, "
+    "dashboards, bills, payables_settings, access_grants, access_resources, "
     "inventory_movements, inventory_items, "
     "ticket_attachments, ticket_messages, ticket_events, tickets, ticket_counters, "
     "sla_policies, sla_settings, users, tenants, platform_users"

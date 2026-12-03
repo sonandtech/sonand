@@ -103,6 +103,23 @@ class DashboardCounts(BaseModel):
     sla_due_soon: int
 
 
+class DayCount(BaseModel):
+    day: date
+    opened: int
+    resolved: int
+
+
+class TicketStats(BaseModel):
+    """Números para os gráficos dos dashboards (chamados visíveis para quem pede)."""
+
+    days: int
+    opened: int  # abertos no período
+    resolved: int  # resolvidos no período
+    by_category: dict[str, int]  # abertos no período
+    by_priority: dict[str, int]  # abertos no período
+    trend: list[DayCount]  # um item por dia, inclusive os zerados
+
+
 class TicketFilters(BaseModel):
     status: list[Status] = []
     category: list[Category] = []

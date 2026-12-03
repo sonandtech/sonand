@@ -1,6 +1,6 @@
 # Sonand — Plataforma central de TI
 
-Plataforma **multiempresa (SaaS)** com quatro módulos: **Tickets**, **Estoque**, **Acessos** e **Contas a Pagar** — todos implementados.
+Plataforma **multiempresa (SaaS)** com quatro módulos: **Tickets**, **Estoque**, **Acessos** e **Contas a Pagar** — todos implementados — e **Dashboards** personalizáveis por pessoa.
 
 ## Stack
 
@@ -25,6 +25,7 @@ sonand/
         estoque/     # itens e movimentações
         acessos/     # recursos, concessões, adaptadores Control iD / Graph (providers.py)
         contas/      # contas a pagar, leitura da caixa (mailbox.py), boleto.py, extraction.py
+        dashboards/  # painéis por pessoa (widgets em JSON)
         notifications/  # e-mails automáticos (templates + TicketNotifier)
       main.py
     alembic/
@@ -71,7 +72,7 @@ Campos do chamado: número sequencial legível por empresa (ex. SON-0001, prefix
 - **Status:** Aberto → Em andamento → Aguardando usuário → Resolvido → Fechado (reabrir permitido a partir de Resolvido)
 - **Mensagens:** histórico por chamado; mensagens com flag `interna` são visíveis apenas para ti/admin.
 - **Anexos:** imagens e PDF, até 10 MB, via camada de storage abstrata: disco local (`/data/uploads`) ou S3/GCS (`STORAGE_BACKEND=s3`).
-- **Painel TI:** contadores (Abertos, Em andamento, Aguardando usuário, Resolvidos hoje), abas de status (Todos, Abertos, Em andamento, Aguardando, Resolvidos), filtro por data de abertura (`created_from`/`created_to`, dias no horário de Brasília), filtros por categoria/prioridade/responsável, busca por texto e paginação. Os mesmos atalhos aparecem sob "Tickets" no menu lateral.
+- **Painel TI:** contadores (Abertos, Em andamento, Aguardando usuário, Resolvidos hoje — agora no widget "Resumo dos chamados" dos Dashboards), abas de status (Todos, Abertos, Em andamento, Aguardando, Resolvidos), filtro por data de abertura (`created_from`/`created_to`, dias no horário de Brasília), filtros por categoria/prioridade/responsável, busca por texto e paginação. Os mesmos atalhos aparecem sob "Tickets" no menu lateral.
 - Toda mudança de status/responsável gera registro no histórico do chamado (auditoria).
 
 ### SLA e métricas
@@ -102,6 +103,13 @@ Campos do chamado: número sequencial legível por empresa (ex. SON-0001, prefix
 - Importação idempotente por `email_message_id`; e-mail sem PDF e sem linha digitável é ignorado; mesma linha digitável em outra conta ativa vira aviso de duplicata.
 - `boleto.py` (DV mód. 10/11, fator de vencimento com reinício em 22/02/2025, arrecadação 48 dígitos) e `extraction.py` são lógica pura com testes próprios (`test_boleto.py`).
 - Caixa por empresa em `payables_settings` (admin configura). `PAYABLES_INTEGRATION=simulated` traz boletos de exemplo (`demo.py`).
+
+## Dashboards
+
+- Cada pessoa tem até 10 painéis (`dashboards`, RLS por empresa) com até 24 widgets cada; o painel é só de quem criou (outra pessoa recebe 404).
+- Widgets são `{id, type, size: s|m|l, period?: 7|30|90}`; o catálogo fica em `dashboards/schemas.py` (`WidgetType`) e `frontend/src/modules/dashboards/catalog.ts`. Widgets em `STAFF_ONLY` são recusados (403) no painel de funcionário.
+- Quem nunca personalizou vê o painel padrão do seu perfil (`layout.ts`), que só é gravado na primeira alteração.
+- Gráficos usam `/api/tickets/stats?days=7|30|90` (abertos x resolvidos por dia, por categoria e prioridade; funcionário vê só os próprios). Cores das séries em `--chart-1/--chart-2` (validadas para daltonismo nos dois modos).
 
 ## Convenções
 

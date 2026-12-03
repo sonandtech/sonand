@@ -27,7 +27,13 @@ from app.modules.tickets.models import (
     TicketEvent,
     TicketMessage,
 )
-from app.modules.tickets.schemas import DashboardCounts, SlaConfig, TicketFilters
+from app.modules.tickets.schemas import (
+    DashboardCounts,
+    DayCount,
+    SlaConfig,
+    TicketFilters,
+    TicketStats,
+)
 from app.modules.users.models import Role, User
 
 LOCAL_TZ = ZoneInfo("America/Sao_Paulo")
@@ -330,6 +336,36 @@ async def list_tickets(db: AsyncSession, user: User, f: TicketFilters) -> tuple[
     stmt = stmt.order_by(*order).offset((f.page - 1) * f.page_size).limit(f.page_size)
     items = list((await db.scalars(stmt)).unique().all())
     return items, total
+
+
+async def stats(db: AsyncSession, user: User, days: int) -> TicketStats:
+    today = datetime.now(LOCAL_TZ).date()
+    first = today - timedelta(days=days - 1)
+    since = _day_start(first)
+
+    def local_day(col):
+        return func.date(func.timezone(LOCAL_TZ.key, col))
+
+    async def grouped(col, *where) -> dict:
+        stmt = _visible_to(select(col, func.count()), user).where(*where).group_by(col)
+        return {k: n for k, n in (await db.execute(stmt)).all()}
+
+    opened_by_day = await grouped(local_day(Ticket.created_at), Ticket.created_at >= since)
+    resolved_by_day = await grouped(local_day(Ticket.resolved_at), Ticket.resolved_at >= since)
+    by_category = await grouped(Ticket.category, Ticket.created_at >= since)
+    by_priority = await grouped(Ticket.priority, Ticket.created_at >= since)
+    trend = [
+        DayCount(day=d, opened=opened_by_day.get(d, 0), resolved=resolved_by_day.get(d, 0))
+        for d in (first + timedelta(days=i) for i in range(days))
+    ]
+    return TicketStats(
+        days=days,
+        opened=sum(opened_by_day.values()),
+        resolved=sum(resolved_by_day.values()),
+        by_category={c.value: by_category.get(c, 0) for c in Category},
+        by_priority={p.value: by_priority.get(p, 0) for p in Priority},
+        trend=trend,
+    )
 
 
 async def dashboard(db: AsyncSession) -> DashboardCounts:

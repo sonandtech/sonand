@@ -50,6 +50,16 @@ async def test_each_company_sees_only_its_own_data(acme, globex):
     assert (await g.get("/api/tickets/dashboard")).json()["open"] == 1
 
 
+async def test_dashboards_are_isolated(acme, globex):
+    a, g = await _pair(acme, globex)
+    d = (await a.post("/api/dashboards", json={"name": "Painel da Acme"})).json()
+    await a.new_ticket(title="Só da Acme")
+    assert (await g.get("/api/dashboards")).json() == []
+    assert (await g.patch(f"/api/dashboards/{d['id']}", json={"name": "x"})).status_code == 404
+    assert (await g.delete(f"/api/dashboards/{d['id']}")).status_code == 404
+    assert (await g.get("/api/tickets/stats", params={"days": 7})).json()["opened"] == 0
+
+
 async def test_token_is_bound_to_its_company(acme, globex):
     a, _ = await _pair(acme, globex)
     token = create_token(sub=a.user.id, aud="tenant", tid=acme.id, settings=get_settings())

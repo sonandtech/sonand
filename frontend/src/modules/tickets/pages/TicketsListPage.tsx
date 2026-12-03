@@ -15,11 +15,10 @@ import { isStaff } from '@/lib/types'
 import { useStaffUsers, useTickets } from '../api'
 import { SlaIndicator } from '../components/SlaIndicator'
 import { PriorityLabel, StatusBadge } from '../components/badges'
-import { DashboardCards } from '../components/DashboardCards'
 import { Pagination } from '../components/Pagination'
 import { DATE_PRESETS, presetRange, rangeLabel, STATUS_TABS, statusesFor } from '../filters'
 import { CATEGORIES, CATEGORY_LABEL, PRIORITIES, PRIORITY_LABEL } from '../labels'
-import type { Category, Priority, Status, TicketFilters } from '../types'
+import type { Category, Priority, TicketFilters } from '../types'
 
 const ALL = '__all__'
 const PAGE_SIZE = 20
@@ -104,14 +103,6 @@ export function TicketsListPage() {
         </Button>
       </div>
 
-      {staff && (
-        <DashboardCards
-          active={statusParam ? (statusParam as Status) : undefined}
-          onSelect={(s) => setParam('status', s)}
-          slaActive={params.get('sla') === 'breached'}
-          onSlaSelect={(on) => setParam('sla', on ? 'breached' : undefined)}
-        />
-      )}
 
       <div className="flex flex-wrap items-center gap-2" role="tablist" aria-label="Status">
         {STATUS_TABS.map((t) => {

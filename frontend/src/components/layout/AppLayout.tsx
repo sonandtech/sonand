@@ -7,6 +7,7 @@ import {
   CalendarDays,
   Check,
   KeyRound,
+  LayoutDashboard,
   LogOut,
   Menu,
   Monitor,
@@ -53,6 +54,10 @@ const staff = (u: User) => isStaff(u)
 const admin = (u: User) => u.role === 'admin'
 
 const GROUPS: { label: string; items: Item[] }[] = [
+  {
+    label: 'Visão geral',
+    items: [{ to: '/dashboards', label: 'Dashboards', icon: LayoutDashboard, anim: 'group-hover/item:animate-pop' }],
+  },
   {
     label: 'Atendimento',
     items: [

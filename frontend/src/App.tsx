@@ -12,6 +12,7 @@ import { LoginPage } from '@/modules/auth/LoginPage'
 import { NoTenantScreen, SuspendedScreen } from '@/modules/auth/StatusScreens'
 import { AccessPage } from '@/modules/acessos/AccessPage'
 import { BillPage } from '@/modules/contas/BillPage'
+import { DashboardsPage } from '@/modules/dashboards/DashboardsPage'
 import { PayablesListPage } from '@/modules/contas/PayablesListPage'
 import { InventoryItemPage } from '@/modules/estoque/InventoryItemPage'
 import { InventoryListPage } from '@/modules/estoque/InventoryListPage'
@@ -55,6 +56,7 @@ export function App() {
         ) : (
         <Route element={<AppLayout />}>
           <Route index element={<Navigate to="/tickets" replace />} />
+          <Route path="dashboards" element={<DashboardsPage />} />
           <Route path="tickets" element={<TicketsListPage />} />
           <Route path="conta" element={<AccountPage />} />
           <Route path="tickets/novo" element={<NewTicketPage />} />

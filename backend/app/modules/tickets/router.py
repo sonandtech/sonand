@@ -2,7 +2,17 @@ from datetime import date
 from typing import Annotated, Literal
 from urllib.parse import quote
 
-from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, Query, Request, UploadFile
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    File,
+    Form,
+    HTTPException,
+    Query,
+    Request,
+    UploadFile,
+)
 from fastapi.responses import StreamingResponse
 
 from app.core.security import AdminUser, CurrentUser, StaffUser
@@ -19,6 +29,7 @@ from app.modules.tickets.schemas import (
     TicketDetail,
     TicketFilters,
     TicketPage,
+    TicketStats,
     TicketSummary,
     TicketUpdate,
 )
@@ -70,6 +81,14 @@ async def list_tickets(
 @router.get("/dashboard", response_model=DashboardCounts)
 async def dashboard(db: DB, _: StaffUser):
     return await service.dashboard(db)
+
+
+@router.get("/stats", response_model=TicketStats)
+async def ticket_stats(db: DB, user: CurrentUser, days: int = 30):
+    """Abertos x resolvidos por dia e distribuição; funcionário vê só os próprios."""
+    if days not in (7, 30, 90):
+        raise HTTPException(422, "Período deve ser 7, 30 ou 90 dias")
+    return await service.stats(db, user, days)
 
 
 @router.get("/sla/config", response_model=SlaConfig)

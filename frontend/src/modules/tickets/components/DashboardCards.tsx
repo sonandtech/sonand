@@ -23,7 +23,7 @@ export function DashboardCards({
 }) {
   const { data } = useDashboard(true)
   return (
-    <div className="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-5">
+    <div className="grid grid-cols-1 gap-4 @xs:grid-cols-2 @2xl:grid-cols-3 @5xl:grid-cols-5">
       {CARDS.map(({ key, label, status, icon: Icon, tone }) => {
         const selected = active === status
         return (
