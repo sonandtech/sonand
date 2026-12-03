@@ -16,6 +16,7 @@ from app.modules.platform.schemas import TenantCreate, TenantUpdate
 from app.modules.tickets.service import provision_tenant
 from app.modules.users import service as users_service
 from app.modules.users.models import Role, User
+from app.modules.users.seats import ensure_seat
 
 
 async def login(db: AsyncSession, *, email: str, password: str) -> PlatformUser:
@@ -65,6 +66,7 @@ async def create_tenant(db: AsyncSession, data: TenantCreate) -> tuple[Tenant, s
         name=data.name.strip(),
         ticket_prefix=data.ticket_prefix or _default_prefix(data.slug),
         entra_tenant_id=data.entra_tenant_id,
+        max_users=data.max_users,
         status=TenantStatus.active,
     )
     db.add(tenant)
@@ -94,6 +96,8 @@ async def update_tenant(db: AsyncSession, tenant: Tenant, data: TenantUpdate) ->
             setattr(tenant, field, changes[field])
     if "entra_tenant_id" in changes:
         tenant.entra_tenant_id = changes["entra_tenant_id"]
+    if "max_users" in changes:  # null = sem limite; reduzir abaixo do uso só bloqueia novos
+        tenant.max_users = changes["max_users"]
     try:
         await db.commit()
     except IntegrityError as exc:
@@ -111,8 +115,11 @@ async def admin_invite(db: AsyncSession, tenant: Tenant, *, email: str, name: st
     try:
         user = await db.scalar(select(User).where(User.email == email.lower()))
         if user is None:
+            await ensure_seat(db, Role.admin)
             user = User(email=email.lower(), name=name.strip(), role=Role.admin)
             db.add(user)
+        elif not user.is_active:
+            await ensure_seat(db, Role.admin)  # reativar ocupa vaga de novo
         user.role = Role.admin
         user.is_active = True
         raw = users_service._issue_invite(user)

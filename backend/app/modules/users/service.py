@@ -15,6 +15,7 @@ from app.core.passwords import (
 )
 from app.modules.platform.models import Tenant
 from app.modules.users.models import Role, User
+from app.modules.users.seats import ensure_seat
 
 INVALID_LOGIN = "E-mail ou senha inválidos"
 
@@ -40,6 +41,8 @@ async def update_user(
     if role is not None:
         user.role = role
     if is_active is not None:
+        if is_active and not user.is_active:
+            await ensure_seat(db, user.role)
         if user.is_active and not is_active:
             user.revoke_sessions()
         user.is_active = is_active
@@ -62,6 +65,7 @@ async def invite_user(db: AsyncSession, *, email: str, name: str, role: Role) ->
     email = email.lower()
     if await db.scalar(select(User).where(User.email == email)):
         raise HTTPException(status.HTTP_409_CONFLICT, "Já existe um usuário com este e-mail")
+    await ensure_seat(db, role)
     user = User(email=email, name=name.strip(), role=role)
     raw = _issue_invite(user)
     db.add(user)
@@ -173,6 +177,13 @@ async def login_microsoft(db: AsyncSession, tenant: Tenant, claims: dict) -> Use
         # usuário convidado por e-mail é vinculado à conta Microsoft no 1º login
         user = await db.scalar(select(User).where(User.email == email))
     if user is None:
+        try:
+            await ensure_seat(db, Role.funcionario)
+        except HTTPException as exc:
+            raise HTTPException(
+                status.HTTP_403_FORBIDDEN,
+                "Sua empresa atingiu o limite de usuários. Fale com o administrador.",
+            ) from exc
         user = User(
             email=email, name=claims.get("name") or email, role=Role.funcionario, is_active=True
         )

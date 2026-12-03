@@ -63,6 +63,9 @@ cd frontend && npm test && npm run lint
   App roles `ti`/`admin` do token têm precedência sobre o perfil salvo. Passo a passo em [`docs/DEPLOY.md`](docs/DEPLOY.md#5-login-microsoft-opcional-por-empresa).
 - **Minha conta** (menu do usuário): troca de senha e "Sair de todos os dispositivos". Trocar ou redefinir a
   senha e desativar o usuário encerram as sessões abertas (versão da sessão no token, `users.session_version`).
+- **Licenças:** cada empresa contrata N usuários + 1 administrador incluso (definido no console, coluna "Usuários").
+  Ativos e convites pendentes ocupam vaga; desativar libera. Com o plano cheio, convites, reativações e o 1º login
+  Microsoft de alguém novo são recusados. O admin da empresa vê o uso em **Administração › Usuários**.
 - **Console Sonand:** operadores (`platform_users`) criados com `python -m app.platform_admin email "Nome"`.
 
 ## Regras do módulo Tickets

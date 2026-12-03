@@ -21,6 +21,7 @@ from app.modules.platform.schemas import (
     TenantOut,
     TenantUpdate,
 )
+from app.modules.users.seats import usage_by_tenant
 
 router = APIRouter(prefix="/api/platform", tags=["platform"])
 
@@ -43,9 +44,10 @@ async def get_platform_user(
 Operator = Annotated[PlatformUser, Depends(get_platform_user)]
 
 
-def _out(request: Request, t: Tenant) -> TenantOut:
+def _out(request: Request, t: Tenant, usage: dict[int, int]) -> TenantOut:
     out = TenantOut.model_validate(t)
     out.url = tenant_url(request, t.slug, "/")
+    out.users_used = usage.get(t.id, 0)
     return out
 
 
@@ -65,27 +67,30 @@ async def me(user: Operator):
 
 @router.get("/tenants", response_model=list[TenantOut])
 async def list_tenants(request: Request, db: DB, _: Operator):
-    return [_out(request, t) for t in await service.list_tenants(db)]
+    usage = await usage_by_tenant(db)
+    return [_out(request, t, usage) for t in await service.list_tenants(db)]
 
 
 @router.post("/tenants", response_model=TenantCreated, status_code=201)
 async def create_tenant(data: TenantCreate, request: Request, db: DB, _: Operator):
     tenant, raw = await service.create_tenant(db, data)
     return TenantCreated(
-        tenant=_out(request, tenant),
+        tenant=_out(request, tenant, await usage_by_tenant(db)),
         admin_invite_url=tenant_url(request, tenant.slug, f"/convite/{raw}"),
     )
 
 
 @router.get("/tenants/{tenant_id}", response_model=TenantOut)
 async def get_tenant(tenant_id: int, request: Request, db: DB, _: Operator):
-    return _out(request, await service.get_tenant(db, tenant_id))
+    tenant = await service.get_tenant(db, tenant_id)
+    return _out(request, tenant, await usage_by_tenant(db))
 
 
 @router.patch("/tenants/{tenant_id}", response_model=TenantOut)
 async def update_tenant(tenant_id: int, data: TenantUpdate, request: Request, db: DB, _: Operator):
     tenant = await service.get_tenant(db, tenant_id)
-    return _out(request, await service.update_tenant(db, tenant, data))
+    tenant = await service.update_tenant(db, tenant, data)
+    return _out(request, tenant, await usage_by_tenant(db))
 
 
 @router.post("/tenants/{tenant_id}/admin-invite", response_model=AdminInviteOut)

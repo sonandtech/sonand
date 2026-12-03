@@ -13,7 +13,7 @@ import { api, configureApi } from '@/lib/api'
 import { formatDateTime } from '@/lib/format'
 import { AuthShell } from '@/modules/auth/AuthShell'
 import { Logo } from '@/components/layout/Logo'
-import type { Company, CompanyCreated, PlatformUser } from './types'
+import { seatsLabel, type Company, type CompanyCreated, type PlatformUser } from './types'
 
 const TOKEN_KEY = 'sonand.platformToken'
 let token: string | null = (() => {
@@ -160,7 +160,15 @@ const slugify = (s: string) =>
 
 function CreateCompany({ onDone }: { onDone: () => void }) {
   const qc = useQueryClient()
-  const [form, setForm] = useState({ name: '', slug: '', ticket_prefix: '', entra_tenant_id: '', admin_name: '', admin_email: '' })
+  const [form, setForm] = useState({
+    name: '',
+    slug: '',
+    ticket_prefix: '',
+    entra_tenant_id: '',
+    max_users: '',
+    admin_name: '',
+    admin_email: '',
+  })
   const [slugTouched, setSlugTouched] = useState(false)
   const [created, setCreated] = useState<CompanyCreated | null>(null)
   const set = (k: keyof typeof form) => (e: ChangeEvent<HTMLInputElement>) => {
@@ -172,7 +180,12 @@ function CreateCompany({ onDone }: { onDone: () => void }) {
     mutationFn: () =>
       api<CompanyCreated>('/platform/tenants', {
         method: 'POST',
-        json: { ...form, ticket_prefix: form.ticket_prefix || null, entra_tenant_id: form.entra_tenant_id || null },
+        json: {
+          ...form,
+          ticket_prefix: form.ticket_prefix || null,
+          entra_tenant_id: form.entra_tenant_id || null,
+          max_users: form.max_users === '' ? null : Number(form.max_users),
+        },
       }),
     onSuccess: (r) => {
       qc.invalidateQueries({ queryKey: ['platform', 'tenants'] })
@@ -202,7 +215,14 @@ function CreateCompany({ onDone }: { onDone: () => void }) {
   const field = (k: keyof typeof form, label: string, opts: { required?: boolean; hint?: string; type?: string } = {}) => (
     <div className="space-y-1.5">
       <Label htmlFor={`f-${k}`}>{label}</Label>
-      <Input id={`f-${k}`} type={opts.type ?? 'text'} required={opts.required} value={form[k]} onChange={set(k)} />
+      <Input
+        id={`f-${k}`}
+        type={opts.type ?? 'text'}
+        min={opts.type === 'number' ? 0 : undefined}
+        required={opts.required}
+        value={form[k]}
+        onChange={set(k)}
+      />
       {opts.hint && <p className="text-xs text-muted-foreground">{opts.hint}</p>}
     </div>
   )
@@ -219,6 +239,10 @@ function CreateCompany({ onDone }: { onDone: () => void }) {
         {field('slug', 'Endereço', { required: true, hint: `${form.slug || 'empresa'}.${window.location.host.replace(/^admin\./, '')}` })}
         {field('ticket_prefix', 'Prefixo dos chamados', { hint: 'Opcional, 2 a 6 letras (ex.: ACM). Padrão: início do endereço.' })}
         {field('entra_tenant_id', 'ID do diretório Microsoft', { hint: 'Opcional. Habilita "Entrar com Microsoft" para esta empresa.' })}
+        {field('max_users', 'Usuários contratados', {
+          type: 'number',
+          hint: 'Além de 1 administrador incluso. Vazio = sem limite.',
+        })}
         {field('admin_name', 'Nome do administrador', { required: true })}
         {field('admin_email', 'E-mail do administrador', { required: true, type: 'email' })}
       </div>
@@ -238,7 +262,24 @@ function CreateCompany({ onDone }: { onDone: () => void }) {
 function CompanyRow({ c }: { c: Company }) {
   const qc = useQueryClient()
   const [invite, setInvite] = useState<string | null>(null)
-  const [inviting, setInviting] = useState(false)
+  const [panel, setPanel] = useState<'invite' | 'seats' | null>(null)
+  const inviting = panel === 'invite'
+  const togglePanel = (p: 'invite' | 'seats') => setPanel((cur) => (cur === p ? null : p))
+  const [limit, setLimit] = useState(c.max_users === null ? '' : String(c.max_users))
+  const saveSeats = useMutation({
+    mutationFn: () =>
+      api<Company>(`/platform/tenants/${c.id}`, {
+        method: 'PATCH',
+        json: { max_users: limit === '' ? null : Number(limit) },
+      }),
+    onSuccess: (r) => {
+      qc.invalidateQueries({ queryKey: ['platform', 'tenants'] })
+      setPanel(null)
+      toast.success(`Licenças de ${r.name}: ${seatsLabel(r)}`)
+    },
+    onError: (e) => toast.error(e.message),
+  })
+  const over = c.max_users !== null && c.users_used > c.max_users
   const [email, setEmail] = useState('')
   const [name, setName] = useState('')
   const toggle = useMutation({
@@ -261,7 +302,7 @@ function CompanyRow({ c }: { c: Company }) {
       }),
     onSuccess: (r) => {
       setInvite(r.invite_url)
-      setInviting(false)
+      setPanel(null)
     },
     onError: (e) => toast.error(e.message),
   })
@@ -276,6 +317,17 @@ function CompanyRow({ c }: { c: Company }) {
           </a>
         </TableCell>
         <TableCell className="font-mono text-xs">{c.ticket_prefix}</TableCell>
+        <TableCell>
+          <button
+            type="button"
+            onClick={() => togglePanel('seats')}
+            className={over ? 'font-medium text-destructive hover:underline' : 'hover:underline'}
+            title="Alterar licenças"
+          >
+            {seatsLabel(c)}
+          </button>
+          {over && <div className="text-xs text-destructive">acima do contratado</div>}
+        </TableCell>
         <TableCell className="hidden md:table-cell">{c.entra_tenant_id ? 'Microsoft + senha' : 'Senha'}</TableCell>
         <TableCell>
           <Badge
@@ -287,7 +339,10 @@ function CompanyRow({ c }: { c: Company }) {
         </TableCell>
         <TableCell className="hidden text-muted-foreground lg:table-cell">{formatDateTime(c.created_at)}</TableCell>
         <TableCell className="space-x-1 text-right whitespace-nowrap">
-          <Button variant="ghost" size="sm" onClick={() => setInviting((v) => !v)}>
+          <Button variant="ghost" size="sm" onClick={() => togglePanel('seats')}>
+            Licenças
+          </Button>
+          <Button variant="ghost" size="sm" onClick={() => togglePanel('invite')}>
             Link de admin
           </Button>
           <Button
@@ -304,9 +359,45 @@ function CompanyRow({ c }: { c: Company }) {
           </Button>
         </TableCell>
       </TableRow>
+      {panel === 'seats' && (
+        <TableRow className="hover:bg-transparent">
+          <TableCell colSpan={7} className="bg-muted/40">
+            <form
+              className="flex flex-wrap items-end gap-2"
+              onSubmit={(e) => {
+                e.preventDefault()
+                saveSeats.mutate()
+              }}
+            >
+              <div className="space-y-1">
+                <Label htmlFor={`seats-${c.id}`}>Usuários contratados</Label>
+                <Input
+                  id={`seats-${c.id}`}
+                  type="number"
+                  min={0}
+                  className="w-40"
+                  placeholder="sem limite"
+                  value={limit}
+                  onChange={(e) => setLimit(e.target.value)}
+                />
+              </div>
+              <Button type="submit" disabled={saveSeats.isPending}>
+                Salvar
+              </Button>
+              <Button type="button" variant="ghost" onClick={() => setPanel(null)}>
+                Cancelar
+              </Button>
+              <p className="w-full text-xs text-muted-foreground">
+                Além de 1 administrador incluso. Em uso: {c.users_used} (ativos e convites pendentes). Reduzir abaixo do
+                uso não desativa ninguém, só impede novos convites.
+              </p>
+            </form>
+          </TableCell>
+        </TableRow>
+      )}
       {(inviting || invite) && (
         <TableRow className="hover:bg-transparent">
-          <TableCell colSpan={6} className="bg-muted/40">
+          <TableCell colSpan={7} className="bg-muted/40">
             {invite ? (
               <div className="space-y-2">
                 <p className="text-sm">Envie este link ao administrador (válido por 72h):</p>
@@ -394,6 +485,7 @@ function Companies({ user, onLogout }: { user: PlatformUser; onLogout: () => voi
               <TableRow className="hover:bg-transparent">
                 <TableHead>Empresa</TableHead>
                 <TableHead>Prefixo</TableHead>
+                <TableHead>Usuários</TableHead>
                 <TableHead className="hidden md:table-cell">Login</TableHead>
                 <TableHead>Situação</TableHead>
                 <TableHead className="hidden lg:table-cell">Criada em</TableHead>
@@ -403,14 +495,14 @@ function Companies({ user, onLogout }: { user: PlatformUser; onLogout: () => voi
             <TableBody>
               {isLoading && (
                 <TableRow>
-                  <TableCell colSpan={6}>
+                  <TableCell colSpan={7}>
                     <Skeleton className="h-5 w-full" />
                   </TableCell>
                 </TableRow>
               )}
               {data?.length === 0 && (
                 <TableRow className="hover:bg-transparent">
-                  <TableCell colSpan={6} className="py-10 text-center text-muted-foreground">
+                  <TableCell colSpan={7} className="py-10 text-center text-muted-foreground">
                     <Building2 className="mx-auto mb-2 size-6" />
                     Nenhuma empresa cadastrada.
                   </TableCell>

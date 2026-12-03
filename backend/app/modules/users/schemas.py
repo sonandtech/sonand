@@ -83,3 +83,12 @@ class TenantInfo(BaseModel):
     microsoft: bool
     ms_client_id: str | None = None
     ms_api_scope: str | None = None
+
+
+class SeatsOut(BaseModel):
+    """Licenças da empresa: `limit` vazio = sem limite; 1 administrador não conta."""
+
+    limit: int | None
+    used: int
+    available: int | None
+    exceeded: bool

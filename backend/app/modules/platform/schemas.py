@@ -55,8 +55,10 @@ class TenantOut(BaseModel):
     ticket_prefix: str
     status: TenantStatus
     entra_tenant_id: str | None
+    max_users: int | None
     created_at: datetime
     url: str = ""
+    users_used: int = 0  # vagas ocupadas (ativos + convites, sem 1 admin)
 
 
 class TenantCreate(BaseModel):
@@ -64,6 +66,7 @@ class TenantCreate(BaseModel):
     name: str = Field(min_length=2, max_length=120)
     ticket_prefix: str | None = None
     entra_tenant_id: str | None = None
+    max_users: int | None = Field(None, ge=0, le=100_000)
     admin_email: EmailStr
     admin_name: str = Field(min_length=1, max_length=255)
 
@@ -92,6 +95,7 @@ class TenantUpdate(BaseModel):
     name: str | None = Field(None, min_length=2, max_length=120)
     ticket_prefix: str | None = None
     entra_tenant_id: str | None = None
+    max_users: int | None = Field(None, ge=0, le=100_000)
     status: TenantStatus | None = None
 
     @field_validator("ticket_prefix")

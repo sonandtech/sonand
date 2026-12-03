@@ -53,7 +53,7 @@ export function InviteLink({ invite, onClose }: { invite: Invite; onClose: () =>
   )
 }
 
-function InviteForm({ onInvited }: { onInvited: (i: Invite) => void }) {
+function InviteForm({ onInvited, disabled }: { onInvited: (i: Invite) => void; disabled?: boolean }) {
   const qc = useQueryClient()
   const [email, setEmail] = useState('')
   const [name, setName] = useState('')
@@ -98,7 +98,7 @@ function InviteForm({ onInvited }: { onInvited: (i: Invite) => void }) {
           </SelectContent>
         </Select>
       </div>
-      <Button type="submit" disabled={invite.isPending}>
+      <Button type="submit" disabled={invite.isPending || disabled} title={disabled ? 'Sem licenças disponíveis' : undefined}>
         {invite.isPending ? <Loader2 className="animate-spin" /> : <UserPlus />}
         Convidar
       </Button>
@@ -106,10 +106,48 @@ function InviteForm({ onInvited }: { onInvited: (i: Invite) => void }) {
   )
 }
 
+interface Seats {
+  limit: number | null
+  used: number
+  available: number | null
+  exceeded: boolean
+}
+
+function SeatsSummary({ seats }: { seats: Seats }) {
+  if (seats.limit === null) {
+    return <p className="text-sm text-muted-foreground">{seats.used} usuários em uso · plano sem limite de usuários.</p>
+  }
+  const pct = seats.limit === 0 ? 100 : Math.min(100, (seats.used / seats.limit) * 100)
+  const full = seats.available === 0
+  return (
+    <div className="space-y-1.5">
+      <div className="flex flex-wrap items-baseline justify-between gap-2 text-sm">
+        <span>
+          <strong>{seats.used}</strong> de <strong>{seats.limit}</strong> licenças em uso
+          <span className="text-muted-foreground"> · 1 administrador incluso</span>
+        </span>
+        <span className={seats.exceeded || full ? 'font-medium text-destructive' : 'text-muted-foreground'}>
+          {seats.exceeded
+            ? 'Acima do contratado'
+            : full
+              ? 'Sem vagas: desative alguém ou fale com a Sonand'
+              : `${seats.available} disponíve${seats.available === 1 ? 'l' : 'is'}`}
+        </span>
+      </div>
+      <div className="h-2 overflow-hidden rounded-full bg-muted" role="progressbar" aria-valuenow={seats.used} aria-valuemax={seats.limit}>
+        <div className={`h-full rounded-full ${seats.exceeded || full ? 'bg-destructive' : 'bg-primary'}`} style={{ width: `${pct}%` }} />
+      </div>
+      <p className="text-xs text-muted-foreground">Ativos e convites pendentes ocupam vaga; usuários desativados não.</p>
+    </div>
+  )
+}
+
 export function UsersPage() {
   const me = useCurrentUser()
   const qc = useQueryClient()
   const [link, setLink] = useState<Invite | null>(null)
+  const { data: seats } = useQuery({ queryKey: ['users', 'seats'], queryFn: () => api<Seats>('/users/seats') })
+  const noSeats = seats?.available === 0
   const { data: users, isLoading } = useQuery({ queryKey: ['users', 'all'], queryFn: () => api<User[]>('/users') })
   const update = useMutation({
     mutationFn: ({ id, ...data }: { id: number; role?: Role; is_active?: boolean }) =>
@@ -145,7 +183,8 @@ export function UsersPage() {
           <CardDescription>Um link para definir a senha é gerado para você enviar à pessoa.</CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
-          <InviteForm onInvited={setLink} />
+          {seats && <SeatsSummary seats={seats} />}
+          <InviteForm onInvited={setLink} disabled={noSeats} />
           {link && <InviteLink invite={link} onClose={() => setLink(null)} />}
         </CardContent>
       </Card>

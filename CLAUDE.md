@@ -47,7 +47,8 @@ Cada módulo é isolado: models, schemas, regras de negócio (service) e rotas (
 - Empresa resolvida pelo subdomínio (`core/tenancy.py`). Rotas de empresa usam `TenantDB`, uma sessão que define `app.tenant_id` em cada transação. `get_db` (sem empresa) só serve para tabelas globais (`tenants`, `platform_users`).
 - Token de sessão com `aud=tenant` + `tid`, ou `aud=platform` para o console. Um nunca vale no lugar do outro.
 - Chaves de storage prefixadas com `t<tenant_id>/`. Numeração de chamados por empresa (`ticket_counters`), com prefixo da empresa (`tenants.ticket_prefix`).
-- Console Sonand (`admin.<domínio>`, `/api/platform`): cria, edita e suspende empresas e gera o convite do admin. Não lê dados das empresas.
+- Console Sonand (`admin.<domínio>`, `/api/platform`): cria, edita e suspende empresas, define licenças e gera o convite do admin. Não lê dados das empresas (só contagens agregadas via função `tenant_seat_usage()`).
+- **Licenças** (`users/seats.py`): `tenants.max_users` = usuários contratados **além de 1 admin incluso** (vazio = sem limite). Ocupam vaga: ativos + convites pendentes; desativar libera. Todo caminho que cria ou reativa usuário chama `ensure_seat()` (convite, reativação, 1º login Microsoft, convite de admin pelo console).
 - Todo recurso novo ganha teste de isolamento em `tests/test_isolation.py`.
 - Sessão de empresa carrega `sv` (versão da sessão do usuário); qualquer evento que deva derrubar sessões chama `user.revoke_sessions()`.
 - Produção: cabeçalhos de segurança e CSP em `main.py`; se o frontend passar a usar outro domínio externo, inclua-o na CSP.

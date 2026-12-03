@@ -23,12 +23,14 @@ from app.modules.users.schemas import (
     InviteOut,
     MicrosoftLoginIn,
     PasswordLoginIn,
+    SeatsOut,
     TenantInfo,
     TokenOut,
     UserInvite,
     UserOut,
     UserUpdate,
 )
+from app.modules.users.seats import get_seats
 
 tenant_router = APIRouter(prefix="/api/tenant", tags=["tenant"])
 auth_router = APIRouter(prefix="/api/auth", tags=["auth"])
@@ -141,6 +143,12 @@ async def list_users(
     active_only: bool = False,
 ):
     return await service.list_users(db, roles=role, active_only=active_only)
+
+
+@users_router.get("/seats", response_model=SeatsOut)
+async def seats(tenant: CurrentTenant, db: TenantDB, _: AdminUser):
+    s = await get_seats(db, tenant)
+    return SeatsOut(limit=s.limit, used=s.used, available=s.available, exceeded=s.exceeded)
 
 
 @users_router.post("", response_model=InviteOut, status_code=201)
