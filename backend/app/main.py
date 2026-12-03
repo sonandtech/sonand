@@ -7,8 +7,11 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 
 from app.core.config import get_settings
+from app.core.storage import get_storage
 from app.modules.acessos import service as acessos_service
 from app.modules.acessos.router import router as acessos_router
+from app.modules.contas import service as contas_service
+from app.modules.contas.router import router as contas_router
 from app.modules.estoque.router import router as estoque_router
 from app.modules.platform.router import router as platform_router
 from app.modules.tickets.router import router as tickets_router
@@ -17,11 +20,17 @@ from app.modules.users.router import auth_router, tenant_router, users_router
 
 @asynccontextmanager
 async def _lifespan(app: FastAPI):
-    """Tarefas periódicas: revogação de acessos temporários vencidos."""
+    """Tarefas periódicas: acessos temporários vencidos e leitura da caixa de contas."""
     settings = get_settings()
     tasks = []
     if settings.access_expiry_sweep_minutes > 0 and settings.app_env != "test":
         tasks.append(asyncio.create_task(acessos_service.expiry_loop()))
+    if (
+        settings.payables_integration == "live"
+        and settings.payables_sync_minutes > 0
+        and settings.app_env != "test"
+    ):
+        tasks.append(asyncio.create_task(contas_service.sync_loop(get_storage())))
     yield
     for t in tasks:
         t.cancel()
@@ -44,6 +53,7 @@ def create_app() -> FastAPI:
     app.include_router(tickets_router)
     app.include_router(estoque_router)
     app.include_router(acessos_router)
+    app.include_router(contas_router)
     app.include_router(platform_router)
 
     @app.get("/api/health", tags=["health"])

@@ -40,6 +40,9 @@ class Settings(BaseSettings):
     access_integration: Literal["simulated", "live"] = "simulated"
     # Varredura que revoga acessos vencidos (minutos; 0 desliga)
     access_expiry_sweep_minutes: int = 5
+    # Contas a Pagar: simulated (boletos de exemplo) ou live (caixa de e-mail via Graph)
+    payables_integration: Literal["simulated", "live"] = "simulated"
+    payables_sync_minutes: int = 15  # leitura periódica da caixa (só em live; 0 desliga)
     # Chave Fernet para segredos guardados no banco; vazio = derivada de SECRET_KEY
     data_encryption_key: str = ""
 

@@ -20,7 +20,7 @@ const NAV: { to: string; label: string; icon: typeof Ticket; soon?: boolean; sta
   { to: '/tickets', label: 'Tickets', icon: Ticket },
   { to: '/estoque', label: 'Estoque', icon: Boxes, staffOnly: true },
   { to: '/acessos', label: 'Acessos', icon: KeyRound },
-  { to: '/contas', label: 'Contas a Pagar', icon: Receipt, soon: true },
+  { to: '/contas', label: 'Contas a Pagar', icon: Receipt, staffOnly: true },
 ]
 
 function NavItem({

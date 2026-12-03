@@ -11,9 +11,10 @@ import { AcceptInvitePage } from '@/modules/auth/AcceptInvitePage'
 import { LoginPage } from '@/modules/auth/LoginPage'
 import { NoTenantScreen, SuspendedScreen } from '@/modules/auth/StatusScreens'
 import { AccessPage } from '@/modules/acessos/AccessPage'
+import { BillPage } from '@/modules/contas/BillPage'
+import { PayablesListPage } from '@/modules/contas/PayablesListPage'
 import { InventoryItemPage } from '@/modules/estoque/InventoryItemPage'
 import { InventoryListPage } from '@/modules/estoque/InventoryListPage'
-import { ComingSoonPage } from '@/modules/placeholder/ComingSoonPage'
 import { MetricsPage } from '@/modules/tickets/pages/MetricsPage'
 import { NewTicketPage } from '@/modules/tickets/pages/NewTicketPage'
 import { TicketDetailPage } from '@/modules/tickets/pages/TicketDetailPage'
@@ -85,7 +86,19 @@ export function App() {
           <Route path="acessos" element={<AccessPage />} />
           <Route
             path="contas"
-            element={<ComingSoonPage title="Contas a Pagar" description="Leitura automática de boletos e faturas recebidos por e-mail, com controle de vencimentos." />}
+            element={
+              <StaffOnly>
+                <PayablesListPage />
+              </StaffOnly>
+            }
+          />
+          <Route
+            path="contas/:id"
+            element={
+              <StaffOnly>
+                <BillPage />
+              </StaffOnly>
+            }
           />
           <Route
             path="admin/usuarios"

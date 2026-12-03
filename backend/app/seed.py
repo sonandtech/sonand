@@ -14,6 +14,8 @@ from sqlalchemy import select
 from app.core.config import get_settings
 from app.core.db import TENANT_KEY, SessionLocal, use_tenant
 from app.core.passwords import hash_password
+from app.modules.acessos.models import AccessResource, ResourceKind
+from app.modules.estoque.models import InventoryItem, InventoryMovement, ItemCategory, MovementKind
 from app.modules.platform.models import PlatformUser, Tenant, TenantStatus
 from app.modules.tickets.service import provision_tenant
 from app.modules.users.models import Role, User
@@ -33,6 +35,52 @@ TENANTS = {
         ("Admin Demo", "admin", Role.admin),
     ],
 }
+
+ITEMS = [
+    ("NB-DELL-5440", "Notebook Dell Latitude 5440", ItemCategory.computer, 4, 2, "Sala de TI"),
+    ("MON-24-LG", "Monitor LG 24 pol.", ItemCategory.monitor, 6, 2, "Sala de TI"),
+    ("MOUSE-USB", "Mouse USB", ItemCategory.peripheral, 2, 5, "Armário 2"),
+    ("TECL-ABNT2", "Teclado ABNT2", ItemCategory.peripheral, 8, 3, "Armário 2"),
+    ("HEADSET-USB", "Headset USB", ItemCategory.peripheral, 3, 2, "Armário 2"),
+]
+RESOURCES = [
+    (ResourceKind.door, "Recepção", "1"),
+    (ResourceKind.door, "Sala de servidores", "2"),
+    (ResourceKind.m365_group, "Financeiro (SharePoint)", None),
+    (ResourceKind.m365_group, "VPN", None),
+    (ResourceKind.m365_license, "Microsoft 365 Business Standard", None),
+]
+
+
+async def _samples(db) -> None:
+    """Itens de estoque e recursos de acesso de exemplo (só em empresa vazia)."""
+    admin = await db.scalar(select(User).where(User.role == Role.admin).limit(1))
+    if admin and not await db.scalar(select(InventoryItem.id).limit(1)):
+        for sku, name, cat, qty, minimum, loc in ITEMS:
+            item = InventoryItem(
+                sku=sku,
+                name=name,
+                category=cat,
+                unit="un",
+                quantity=qty,
+                min_quantity=minimum,
+                location=loc,
+            )
+            db.add(item)
+            await db.flush()
+            db.add(
+                InventoryMovement(
+                    item_id=item.id,
+                    kind=MovementKind.entry,
+                    delta=qty,
+                    balance_after=qty,
+                    notes="Saldo inicial",
+                    created_by_id=admin.id,
+                )
+            )
+    if not await db.scalar(select(AccessResource.id).limit(1)):
+        for kind, name, ext in RESOURCES:
+            db.add(AccessResource(kind=kind, name=name, external_id=ext))
 
 
 async def main() -> None:
@@ -70,6 +118,8 @@ async def main() -> None:
                     db.add(User(name=uname, email=email, role=role, password_hash=pw))
                 elif not user.password_hash:
                     user.password_hash = pw
+            await db.flush()
+            await _samples(db)
             await db.commit()
     print(f"Empresas: {', '.join(s for s, _, _ in TENANTS)}. Console: ops@sonand.example.com")
     print(f"Senha de todos os usuários: {PASSWORD}")

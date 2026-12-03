@@ -22,16 +22,13 @@ import httpx
 
 from app.core.config import get_settings
 from app.core.crypto import decrypt
+from app.core.graph import GRAPH, IntegrationError, graph_token
 from app.modules.acessos.models import AccessResource, ResourceKind
 from app.modules.platform.models import Tenant
 from app.modules.users.models import User
 
 log = logging.getLogger("sonand.acessos")
 TIMEOUT = httpx.Timeout(15.0)
-
-
-class IntegrationError(Exception):
-    """Falha legível para o usuário (vai para `last_error`)."""
 
 
 @dataclass
@@ -64,38 +61,14 @@ class SimulatedProvider:
 
 # ------------------------------------------------------------------ Microsoft Graph
 
-GRAPH = "https://graph.microsoft.com/v1.0"
-
 
 class GraphProvider:
     def __init__(self, client: httpx.AsyncClient | None = None):
         self._client = client
 
-    async def _token(self, http: httpx.AsyncClient, tenant: Tenant) -> str:
-        s = get_settings()
-        if not (s.ms_client_id and s.ms_client_secret):
-            raise IntegrationError("Integração Microsoft não configurada na Sonand")
-        if not tenant.entra_tenant_id:
-            raise IntegrationError("Empresa sem diretório Microsoft (Entra ID) vinculado")
-        r = await http.post(
-            f"https://login.microsoftonline.com/{tenant.entra_tenant_id}/oauth2/v2.0/token",
-            data={
-                "client_id": s.ms_client_id,
-                "client_secret": s.ms_client_secret,
-                "grant_type": "client_credentials",
-                "scope": "https://graph.microsoft.com/.default",
-            },
-        )
-        if r.status_code != 200:
-            raise IntegrationError(
-                "Microsoft recusou a autenticação. O admin da empresa concedeu consentimento "
-                "ao aplicativo Sonand?"
-            )
-        return r.json()["access_token"]
-
     async def _call(self, t: Target, fn) -> str | None:
         async with self._client or httpx.AsyncClient(timeout=TIMEOUT) as http:
-            token = await self._token(http, t.tenant)
+            token = await graph_token(http, t.tenant.entra_tenant_id)
             http.headers["Authorization"] = f"Bearer {token}"
             r = await http.get(f"{GRAPH}/users/{t.user.email}", params={"$select": "id"})
             if r.status_code == 404:
