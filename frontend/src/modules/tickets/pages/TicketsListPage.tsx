@@ -10,6 +10,7 @@ import { useCurrentUser } from '@/lib/auth'
 import { formatDateTime, formatRelative } from '@/lib/format'
 import { isStaff } from '@/lib/types'
 import { useStaffUsers, useTickets } from '../api'
+import { SlaIndicator } from '../components/SlaIndicator'
 import { PriorityLabel, StatusBadge } from '../components/badges'
 import { DashboardCards } from '../components/DashboardCards'
 import { Pagination } from '../components/Pagination'
@@ -36,6 +37,8 @@ export function TicketsListPage() {
       priority: params.get('priority') ? [params.get('priority') as Priority] : undefined,
       assignee: params.get('assignee') ?? undefined,
       q: params.get('q') ?? undefined,
+      sla: (params.get('sla') as TicketFilters['sla']) ?? undefined,
+      order: (params.get('order') as TicketFilters['order']) ?? undefined,
       page: Number(params.get('page') ?? 1),
       page_size: PAGE_SIZE,
     }),
@@ -66,7 +69,7 @@ export function TicketsListPage() {
 
   const { data, isLoading, isError, error } = useTickets(filters)
   const { data: staffUsers } = useStaffUsers(staff)
-  const hasFilters = ['status', 'category', 'priority', 'assignee', 'q'].some((k) => params.get(k))
+  const hasFilters = ['status', 'category', 'priority', 'assignee', 'q', 'sla'].some((k) => params.get(k))
 
   return (
     <div className="space-y-5">
@@ -88,6 +91,8 @@ export function TicketsListPage() {
         <DashboardCards
           active={statusParam && statusParam !== ACTIVE ? (statusParam as Status) : undefined}
           onSelect={(s) => setParam('status', s)}
+          slaActive={params.get('sla') === 'breached'}
+          onSlaSelect={(on) => setParam('sla', on ? 'breached' : undefined)}
         />
       )}
 
@@ -134,6 +139,28 @@ export function TicketsListPage() {
             separatorAfter={1}
           />
         )}
+        {staff && (
+          <FilterSelect
+            label="SLA"
+            value={params.get('sla') ?? ''}
+            onChange={(v) => setParam('sla', v)}
+            options={[
+              ['breached', 'Estourado'],
+              ['due_soon', 'Vence em breve'],
+            ]}
+          />
+        )}
+        {staff && (
+          <Select value={params.get('order') ?? 'updated'} onValueChange={(v) => setParam('order', v === 'updated' ? undefined : v)}>
+            <SelectTrigger className="w-auto min-w-36" aria-label="Ordenar">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="updated">Ordenar: atualização</SelectItem>
+              <SelectItem value="sla">Ordenar: prazo do SLA</SelectItem>
+            </SelectContent>
+          </Select>
+        )}
         {hasFilters && (
           <Button
             variant="ghost"
@@ -156,6 +183,7 @@ export function TicketsListPage() {
               <TableHead>Título</TableHead>
               <TableHead>Status</TableHead>
               <TableHead>Prioridade</TableHead>
+              {staff && <TableHead>SLA</TableHead>}
               {staff && <TableHead>Solicitante</TableHead>}
               <TableHead>Responsável</TableHead>
               <TableHead className="text-right">Atualizado</TableHead>
@@ -165,7 +193,7 @@ export function TicketsListPage() {
             {isLoading &&
               Array.from({ length: 5 }).map((_, i) => (
                 <TableRow key={i}>
-                  <TableCell colSpan={staff ? 7 : 6}>
+                  <TableCell colSpan={staff ? 8 : 6}>
                     <Skeleton className="h-5 w-full" />
                   </TableCell>
                 </TableRow>
@@ -185,6 +213,11 @@ export function TicketsListPage() {
                 <TableCell>
                   <PriorityLabel priority={t.priority} />
                 </TableCell>
+                {staff && (
+                  <TableCell>
+                    <SlaIndicator sla={t.sla} status={t.status} />
+                  </TableCell>
+                )}
                 {staff && <TableCell>{t.requester.name}</TableCell>}
                 <TableCell className={t.assignee ? '' : 'text-muted-foreground'}>{t.assignee?.name ?? '—'}</TableCell>
                 <TableCell className="text-right text-muted-foreground" title={formatDateTime(t.updated_at)}>

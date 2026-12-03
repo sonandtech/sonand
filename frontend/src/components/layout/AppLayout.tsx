@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
-import { Boxes, KeyRound, LogOut, Menu, Receipt, Ticket, Users, X } from 'lucide-react'
+import { BarChart3, Boxes, KeyRound, LogOut, Menu, Receipt, Ticket, Timer, Users, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
@@ -12,7 +12,7 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { useAuth, useCurrentUser } from '@/lib/auth'
 import { initials } from '@/lib/format'
-import { ROLE_LABEL } from '@/lib/types'
+import { isStaff, ROLE_LABEL } from '@/lib/types'
 import { cn } from '@/lib/utils'
 import { Logo } from './Logo'
 
@@ -23,13 +23,26 @@ const NAV = [
   { to: '/contas', label: 'Contas a Pagar', icon: Receipt, soon: true },
 ]
 
-function NavItem({ to, label, icon: Icon, soon }: { to: string; label: string; icon: typeof Ticket; soon?: boolean }) {
+function NavItem({
+  to,
+  label,
+  icon: Icon,
+  soon,
+  sub,
+}: {
+  to: string
+  label: string
+  icon: typeof Ticket
+  soon?: boolean
+  sub?: boolean
+}) {
   return (
     <NavLink
       to={to}
       className={({ isActive }) =>
         cn(
           'flex items-center gap-3 rounded-md px-3 py-2 text-sm font-medium transition-colors',
+          sub && 'ml-4 py-1.5 text-[13px]',
           isActive
             ? 'bg-sidebar-accent text-sidebar-accent-foreground'
             : 'text-sidebar-foreground hover:bg-sidebar-accent/60 hover:text-sidebar-accent-foreground',
@@ -61,12 +74,16 @@ export function AppLayout() {
       </div>
       <nav className="flex-1 space-y-1 px-3 py-2" aria-label="Módulos">
         {NAV.map((n) => (
-          <NavItem key={n.to} {...n} />
+          <div key={n.to} className="space-y-1">
+            <NavItem {...n} />
+            {n.to === '/tickets' && isStaff(user) && <NavItem to="/metricas" label="Métricas" icon={BarChart3} sub />}
+          </div>
         ))}
         {user.role === 'admin' && (
           <>
             <div className="px-3 pt-5 pb-1 text-[11px] font-medium tracking-wide text-sidebar-muted uppercase">Administração</div>
             <NavItem to="/admin/usuarios" label="Usuários" icon={Users} />
+            <NavItem to="/admin/sla" label="SLA" icon={Timer} />
           </>
         )}
       </nav>

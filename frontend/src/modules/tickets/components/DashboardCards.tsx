@@ -1,4 +1,4 @@
-import { CheckCircle2, CircleDot, Clock, Hourglass } from 'lucide-react'
+import { CheckCircle2, CircleAlert, CircleDot, Clock, Hourglass } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useDashboard } from '../api'
 import type { Status } from '../types'
@@ -10,10 +10,20 @@ const CARDS: { key: 'open' | 'in_progress' | 'waiting_user' | 'resolved_today'; 
   { key: 'resolved_today', label: 'Resolvidos hoje', status: 'resolved', icon: CheckCircle2, tone: 'text-emerald-700 bg-emerald-50' },
 ]
 
-export function DashboardCards({ active, onSelect }: { active?: Status; onSelect: (s: Status | undefined) => void }) {
+export function DashboardCards({
+  active,
+  onSelect,
+  slaActive,
+  onSlaSelect,
+}: {
+  active?: Status
+  onSelect: (s: Status | undefined) => void
+  slaActive: boolean
+  onSlaSelect: (on: boolean) => void
+}) {
   const { data } = useDashboard(true)
   return (
-    <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+    <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
       {CARDS.map(({ key, label, status, icon: Icon, tone }) => {
         const selected = active === status
         return (
@@ -37,6 +47,27 @@ export function DashboardCards({ active, onSelect }: { active?: Status; onSelect
           </button>
         )
       })}
+      <button
+        type="button"
+        onClick={() => onSlaSelect(!slaActive)}
+        aria-pressed={slaActive}
+        className={cn(
+          'flex items-center gap-3 rounded-xl border bg-card p-4 text-left shadow-xs transition-colors hover:border-red-300',
+          slaActive && 'border-red-500 ring-2 ring-red-500/15',
+          (data?.sla_breached ?? 0) > 0 && 'border-red-200 bg-red-50/40',
+        )}
+      >
+        <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-red-50 text-red-700">
+          <CircleAlert className="size-5" />
+        </span>
+        <span>
+          <span className="block text-2xl leading-tight font-semibold tabular-nums">{data ? data.sla_breached : '–'}</span>
+          <span className="block text-sm text-muted-foreground">
+            SLA estourado
+            {data && data.sla_due_soon > 0 && <span className="text-amber-700"> · {data.sla_due_soon} vencendo</span>}
+          </span>
+        </span>
+      </button>
     </div>
   )
 }

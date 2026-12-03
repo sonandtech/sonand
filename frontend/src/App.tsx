@@ -3,9 +3,12 @@ import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { Loader2 } from 'lucide-react'
 import { AppLayout } from '@/components/layout/AppLayout'
 import { useAuth } from '@/lib/auth'
+import { isStaff } from '@/lib/types'
+import { SlaSettingsPage } from '@/modules/admin/SlaSettingsPage'
 import { UsersPage } from '@/modules/admin/UsersPage'
 import { LoginPage } from '@/modules/auth/LoginPage'
 import { ComingSoonPage } from '@/modules/placeholder/ComingSoonPage'
+import { MetricsPage } from '@/modules/tickets/pages/MetricsPage'
 import { NewTicketPage } from '@/modules/tickets/pages/NewTicketPage'
 import { TicketDetailPage } from '@/modules/tickets/pages/TicketDetailPage'
 import { TicketsListPage } from '@/modules/tickets/pages/TicketsListPage'
@@ -13,6 +16,11 @@ import { TicketsListPage } from '@/modules/tickets/pages/TicketsListPage'
 function AdminOnly({ children }: { children: ReactNode }) {
   const { user } = useAuth()
   return user?.role === 'admin' ? children : <Navigate to="/tickets" replace />
+}
+
+function StaffOnly({ children }: { children: ReactNode }) {
+  const { user } = useAuth()
+  return isStaff(user) ? children : <Navigate to="/tickets" replace />
 }
 
 export function App() {
@@ -39,6 +47,14 @@ export function App() {
           <Route path="tickets/novo" element={<NewTicketPage />} />
           <Route path="tickets/:id" element={<TicketDetailPage />} />
           <Route
+            path="metricas"
+            element={
+              <StaffOnly>
+                <MetricsPage />
+              </StaffOnly>
+            }
+          />
+          <Route
             path="estoque"
             element={<ComingSoonPage title="Estoque" description="Controle de itens, quantidades e movimentações, integrado aos pedidos de equipamento." />}
           />
@@ -55,6 +71,14 @@ export function App() {
             element={
               <AdminOnly>
                 <UsersPage />
+              </AdminOnly>
+            }
+          />
+          <Route
+            path="admin/sla"
+            element={
+              <AdminOnly>
+                <SlaSettingsPage />
               </AdminOnly>
             }
           />

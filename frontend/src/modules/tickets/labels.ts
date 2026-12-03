@@ -1,4 +1,4 @@
-import type { Category, EventType, Priority, Status } from './types'
+import type { Category, EventType, Priority, SlaState, Status } from './types'
 
 export const CATEGORY_LABEL: Record<Category, string> = {
   equipment_request: 'Pedido de equipamento',
@@ -70,3 +70,23 @@ export function describeEvent(type: EventType, from: string | null, to: string |
 
 export const ACCEPTED_FILES = 'image/png,image/jpeg,image/gif,image/webp,application/pdf'
 export const MAX_FILE_BYTES = 10 * 1024 * 1024
+
+export const SLA_LABEL: Record<SlaState, string> = {
+  none: 'Sem SLA',
+  ok: 'No prazo',
+  due_soon: 'Vence em breve',
+  breached: 'Estourado',
+  paused: 'Pausado',
+  met: 'Cumprido',
+}
+
+export const SLA_STYLE: Record<SlaState, string> = {
+  none: 'text-muted-foreground',
+  ok: 'text-emerald-700',
+  due_soon: 'text-amber-700',
+  breached: 'text-red-700',
+  paused: 'text-zinc-500',
+  met: 'text-emerald-700',
+}
+
+export const WEEKDAYS = ['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom']

@@ -1,14 +1,17 @@
 import enum
-from datetime import datetime
+from datetime import datetime, time
 
 from sqlalchemy import (
+    JSON,
     BigInteger,
+    Boolean,
     Enum,
     ForeignKey,
     Index,
     Sequence,
     String,
     Text,
+    Time,
     func,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -61,6 +64,8 @@ class Ticket(Base):
         Index("ix_tickets_requester_id", "requester_id"),
         Index("ix_tickets_assignee_id", "assignee_id"),
         Index("ix_tickets_created_at", "created_at"),
+        Index("ix_tickets_resolved_at", "resolved_at"),
+        Index("ix_tickets_first_response_at", "first_response_at"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -81,6 +86,20 @@ class Ticket(Base):
     updated_at: Mapped[datetime] = mapped_column(server_default=func.now())
     resolved_at: Mapped[datetime | None]
     closed_at: Mapped[datetime | None]
+    resolved_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+
+    # SLA — metas em minutos úteis (snapshot da política na abertura/mudança de prioridade)
+    sla_first_response_target: Mapped[int | None]
+    sla_resolution_target: Mapped[int | None]
+    first_response_due_at: Mapped[datetime | None]
+    resolution_due_at: Mapped[datetime | None]
+    sla_paused_at: Mapped[datetime | None]
+    sla_paused_minutes: Mapped[int] = mapped_column(default=0, server_default="0")
+    first_response_at: Mapped[datetime | None]
+    first_response_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    # indicadores gravados no momento do evento (minutos úteis, descontando pausas)
+    first_response_minutes: Mapped[int | None]
+    resolution_minutes: Mapped[int | None]
 
     requester: Mapped[User] = relationship(foreign_keys=[requester_id], lazy="joined")
     assignee: Mapped[User | None] = relationship(foreign_keys=[assignee_id], lazy="joined")
@@ -88,6 +107,35 @@ class Ticket(Base):
     @property
     def code(self) -> str:
         return f"SON-{self.number:04d}"
+
+    @property
+    def sla(self):
+        from app.modules.tickets.sla import status_of
+
+        return status_of(self)
+
+
+class SlaPolicy(Base):
+    """Metas de SLA por prioridade, em minutos úteis."""
+
+    __tablename__ = "sla_policies"
+
+    priority: Mapped[Priority] = mapped_column(_enum(Priority, "sla_priority"), primary_key=True)
+    first_response_minutes: Mapped[int]
+    resolution_minutes: Mapped[int]
+
+
+class SlaSettings(Base):
+    """Expediente usado na contagem do SLA (linha única, id=1)."""
+
+    __tablename__ = "sla_settings"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    business_start: Mapped[time] = mapped_column(Time)
+    business_end: Mapped[time] = mapped_column(Time)
+    workdays: Mapped[list[int]] = mapped_column(JSON)  # 0 = segunda
+    holidays: Mapped[list[str]] = mapped_column(JSON)  # datas ISO (AAAA-MM-DD)
+    always_on: Mapped[bool] = mapped_column(Boolean, default=False)
 
 
 class TicketMessage(Base):

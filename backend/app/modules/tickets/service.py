@@ -3,27 +3,30 @@
 import os
 import re
 from dataclasses import dataclass
-from datetime import datetime, time
+from datetime import date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
 from fastapi import HTTPException, UploadFile, status
-from sqlalchemy import Select, func, or_, select
+from sqlalchemy import DateTime, Interval, Select, and_, case, func, literal, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
 from app.core.db import utcnow
 from app.core.storage import Storage
+from app.modules.tickets import sla
 from app.modules.tickets.models import (
     Category,
     EventType,
     Priority,
+    SlaPolicy,
+    SlaSettings,
     Status,
     Ticket,
     TicketAttachment,
     TicketEvent,
     TicketMessage,
 )
-from app.modules.tickets.schemas import DashboardCounts, TicketFilters
+from app.modules.tickets.schemas import DashboardCounts, SlaConfig, TicketFilters
 from app.modules.users.models import Role, User
 
 LOCAL_TZ = ZoneInfo("America/Sao_Paulo")
@@ -141,6 +144,101 @@ async def _cleanup(storage: Storage, keys: list[str]) -> None:
         await storage.delete(key)
 
 
+# ---------------------------------------------------------------- SLA (configuração)
+
+
+async def get_calendar(db: AsyncSession) -> sla.Calendar:
+    st = await db.get(SlaSettings, 1)
+    if st is None:
+        return sla.Calendar()
+    return sla.Calendar(
+        start=st.business_start,
+        end=st.business_end,
+        workdays=frozenset(st.workdays),
+        holidays=frozenset(date.fromisoformat(d) for d in st.holidays),
+        always_on=st.always_on,
+    )
+
+
+async def get_policy(db: AsyncSession, priority: Priority) -> SlaPolicy | None:
+    return await db.get(SlaPolicy, priority)
+
+
+async def get_sla_config(db: AsyncSession) -> SlaConfig:
+    policies = (await db.scalars(select(SlaPolicy))).all()
+    st = await db.get(SlaSettings, 1)
+    order = list(Priority)
+    return SlaConfig.model_validate(
+        {
+            "policies": sorted(policies, key=lambda p: order.index(p.priority)),
+            "business_start": st.business_start if st else time(8),
+            "business_end": st.business_end if st else time(18),
+            "workdays": st.workdays if st else [0, 1, 2, 3, 4],
+            "holidays": st.holidays if st else [],
+            "always_on": st.always_on if st else False,
+        }
+    )
+
+
+async def update_sla_config(db: AsyncSession, cfg: SlaConfig) -> SlaConfig:
+    """Vale para chamados novos e mudanças de prioridade; prazos já calculados não mudam."""
+    for pol in cfg.policies:
+        row = await db.get(SlaPolicy, pol.priority)
+        if row is None:
+            row = SlaPolicy(priority=pol.priority)
+            db.add(row)
+        row.first_response_minutes = pol.first_response_minutes
+        row.resolution_minutes = pol.resolution_minutes
+    st = await db.get(SlaSettings, 1)
+    if st is None:
+        st = SlaSettings(id=1)
+        db.add(st)
+    st.business_start = cfg.business_start
+    st.business_end = cfg.business_end
+    st.workdays = sorted(set(cfg.workdays))
+    st.holidays = sorted({d.isoformat() for d in cfg.holidays})
+    st.always_on = cfg.always_on
+    await db.commit()
+    return await get_sla_config(db)
+
+
+def _sla_due_expr():
+    """Próximo prazo pendente (primeira resposta ou resolução), em SQL."""
+    return case(
+        (
+            Ticket.first_response_at.is_(None),
+            func.least(Ticket.first_response_due_at, Ticket.resolution_due_at),
+        ),
+        else_=Ticket.resolution_due_at,
+    )
+
+
+def _sla_running():
+    # waiting_user/resolved estão pausados; closed encerrado
+    return and_(Ticket.status.in_(sla.ACTIVE_STATUSES), Ticket.resolution_due_at.is_not(None))
+
+
+def sla_breached_clause(now: datetime):
+    return and_(_sla_running(), _sla_due_expr() < now)
+
+
+def _soon_window(target_col):
+    """Janela SQL de "vence em breve": menor entre 2h e 25% da meta."""
+    cap = int(sla.DUE_SOON.total_seconds() // 60)
+    minutes = func.least(cap, func.coalesce(target_col, cap) * sla.DUE_SOON_FRACTION)
+    return minutes * literal(timedelta(minutes=1), Interval())
+
+
+def sla_due_soon_clause(now: datetime):
+    now_ = literal(now, DateTime(timezone=True))
+    fr_soon = and_(
+        Ticket.first_response_at.is_(None),
+        Ticket.first_response_due_at <= now_ + _soon_window(Ticket.sla_first_response_target),
+    )
+    res_soon = Ticket.resolution_due_at <= now_ + _soon_window(Ticket.sla_resolution_target)
+    return and_(_sla_running(), _sla_due_expr() >= now, or_(fr_soon, res_soon))
+
+
 # ---------------------------------------------------------------- consultas
 
 
@@ -182,13 +280,20 @@ async def list_tickets(db: AsyncSession, user: User, f: TicketFilters) -> tuple[
         if m := _NUMBER_RE.match(q):
             conds.append(Ticket.number == int(m.group(1)))
         stmt = stmt.where(or_(*conds))
+    now = utcnow()
+    if f.sla == "breached":
+        stmt = stmt.where(sla_breached_clause(now))
+    elif f.sla == "due_soon":
+        stmt = stmt.where(sla_due_soon_clause(now))
 
     total = await db.scalar(select(func.count()).select_from(stmt.subquery())) or 0
-    stmt = (
-        stmt.order_by(Ticket.updated_at.desc(), Ticket.id.desc())
-        .offset((f.page - 1) * f.page_size)
-        .limit(f.page_size)
-    )
+    if f.order == "sla":
+        # chamados com SLA correndo primeiro, pelo prazo mais próximo
+        running = case((_sla_running(), 0), else_=1)
+        order = (running, _sla_due_expr().asc().nulls_last(), Ticket.id)
+    else:
+        order = (Ticket.updated_at.desc(), Ticket.id.desc())
+    stmt = stmt.order_by(*order).offset((f.page - 1) * f.page_size).limit(f.page_size)
     items = list((await db.scalars(stmt)).unique().all())
     return items, total
 
@@ -198,11 +303,14 @@ async def dashboard(db: AsyncSession) -> DashboardCounts:
     counts = {s: n for s, n in rows.all()}
     today_start = datetime.combine(datetime.now(LOCAL_TZ).date(), time.min, LOCAL_TZ)
     resolved_today = await db.scalar(select(func.count()).where(Ticket.resolved_at >= today_start))
+    now = utcnow()
     return DashboardCounts(
         open=counts.get(Status.open, 0),
         in_progress=counts.get(Status.in_progress, 0),
         waiting_user=counts.get(Status.waiting_user, 0),
         resolved_today=resolved_today or 0,
+        sla_breached=await db.scalar(select(func.count()).where(sla_breached_clause(now))) or 0,
+        sla_due_soon=await db.scalar(select(func.count()).where(sla_due_soon_clause(now))) or 0,
     )
 
 
@@ -257,6 +365,11 @@ async def load_detail(db: AsyncSession, ticket: Ticket, user: User) -> dict:
                 "updated_at",
                 "resolved_at",
                 "closed_at",
+                "sla",
+                "first_response_due_at",
+                "resolution_due_at",
+                "first_response_at",
+                "sla_paused_at",
             )
         },
         "attachments": [a for a in attachments if a.message_id is None],
@@ -301,13 +414,16 @@ def _event(ticket: Ticket, actor: User, type_: EventType, old: object, new: obje
     )
 
 
-def _apply_status(db: AsyncSession, ticket: Ticket, new: Status, actor: User) -> None:
+def _apply_status(
+    db: AsyncSession, ticket: Ticket, new: Status, actor: User, cal: sla.Calendar
+) -> None:
     old = ticket.status
     if new == old:
         return
     if new not in TRANSITIONS[old]:
         raise _bad_request(f"Transição de status inválida: {old} → {new}")
     now = utcnow()
+    sla.on_status_change(ticket, old, new, actor_id=actor.id, now=now, cal=cal)
     ticket.status = new
     if new == Status.resolved:
         ticket.resolved_at = now
@@ -333,6 +449,7 @@ async def create_ticket(
     title, description = title.strip(), description.strip()
     if not title or not description:
         raise _bad_request("Título e descrição são obrigatórios")
+    now = utcnow()
     ticket = Ticket(
         title=title[:200],
         description=description,
@@ -340,7 +457,16 @@ async def create_ticket(
         priority=priority,
         status=Status.open,
         requester_id=user.id,
+        created_at=now,
+        updated_at=now,
     )
+    if policy := await get_policy(db, priority):
+        sla.init_ticket(
+            ticket,
+            first_response=policy.first_response_minutes,
+            resolution=policy.resolution_minutes,
+            cal=await get_calendar(db),
+        )
     db.add(ticket)
     await db.flush()
     db.add(_event(ticket, user, EventType.created, None, Status.open))
@@ -358,6 +484,7 @@ async def create_ticket(
 
 async def update_ticket(db: AsyncSession, ticket: Ticket, actor: User, changes: dict) -> Ticket:
     """Aplica alterações da TI. `changes` contém só os campos enviados."""
+    cal = await get_calendar(db)
     if "assignee_id" in changes and changes["assignee_id"] != ticket.assignee_id:
         new_id = changes["assignee_id"]
         new_assignee = None
@@ -384,11 +511,18 @@ async def update_ticket(db: AsyncSession, ticket: Ticket, actor: User, changes: 
     if (p := changes.get("priority")) and p != ticket.priority:
         db.add(_event(ticket, actor, EventType.priority_changed, ticket.priority, p))
         ticket.priority = p
+        if policy := await get_policy(db, p):
+            sla.change_targets(
+                ticket,
+                first_response=policy.first_response_minutes,
+                resolution=policy.resolution_minutes,
+                cal=cal,
+            )
     if (c := changes.get("category")) and c != ticket.category:
         db.add(_event(ticket, actor, EventType.category_changed, ticket.category, c))
         ticket.category = c
     if s := changes.get("status"):
-        _apply_status(db, ticket, s, actor)
+        _apply_status(db, ticket, s, actor, cal)
 
     ticket.updated_at = utcnow()
     await db.commit()
@@ -403,7 +537,7 @@ def can_reopen(ticket: Ticket, user: User) -> bool:
 async def reopen_ticket(db: AsyncSession, ticket: Ticket, actor: User) -> Ticket:
     if not can_reopen(ticket, actor):
         raise _bad_request("Só é possível reabrir chamados resolvidos")
-    _apply_status(db, ticket, Status.open, actor)
+    _apply_status(db, ticket, Status.open, actor, await get_calendar(db))
     ticket.updated_at = utcnow()
     await db.commit()
     await db.refresh(ticket)
@@ -432,11 +566,21 @@ async def add_message(
     db.add(message)
     await db.flush()
 
+    cal = await get_calendar(db)
+    now = utcnow()
     # Resposta do solicitante a um chamado "Aguardando usuário" o devolve para a TI.
     if not internal and author.id == ticket.requester_id and ticket.status == Status.waiting_user:
-        _apply_status(db, ticket, Status.in_progress, author)
+        _apply_status(db, ticket, Status.in_progress, author, cal)
+    # Primeira resposta pública da TI ao solicitante (nota interna não conta)
+    if (
+        not internal
+        and author.is_staff
+        and author.id != ticket.requester_id
+        and ticket.resolution_due_at is not None
+    ):
+        sla.register_first_response(ticket, by_id=author.id, now=now, cal=cal)
 
-    ticket.updated_at = utcnow()
+    ticket.updated_at = now
     keys: list[str] = []
     try:
         keys = await _store_files(db, storage, files, ticket=ticket, user=author, message=message)

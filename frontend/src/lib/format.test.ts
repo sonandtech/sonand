@@ -1,4 +1,4 @@
-import { formatBytes, formatDateTime, formatRelative, initials } from './format'
+import { formatBytes, formatMinutes, formatDateTime, formatRelative, initials } from './format'
 
 describe('format', () => {
   it('exibe datas em America/Sao_Paulo', () => {
@@ -21,5 +21,15 @@ describe('format', () => {
     expect(formatBytes(3.5 * 1024 * 1024)).toBe('3,5 MB')
     expect(initials('Ana Paula Souza')).toBe('AS')
     expect(initials('Carla')).toBe('C')
+  })
+})
+
+describe('formatMinutes', () => {
+  it('mostra minutos úteis em horas', () => {
+    expect(formatMinutes(null)).toBe('—')
+    expect(formatMinutes(45)).toBe('45 min')
+    expect(formatMinutes(120)).toBe('2h')
+    expect(formatMinutes(150.4)).toBe('2h 30min')
+    expect(formatMinutes(1560)).toBe('26h')
   })
 })

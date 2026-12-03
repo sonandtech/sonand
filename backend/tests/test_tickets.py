@@ -209,4 +209,11 @@ async def test_dashboard_counts(ana, carla):
     await carla.patch(f"/api/tickets/{ids[2]}", json={"status": "resolved"})
     await carla.patch(f"/api/tickets/{ids[3]}", json={"status": "closed"})
     r = (await carla.get("/api/tickets/dashboard")).json()
-    assert r == {"open": 1, "in_progress": 1, "waiting_user": 1, "resolved_today": 2}
+    assert r == {
+        "open": 1,
+        "in_progress": 1,
+        "waiting_user": 1,
+        "resolved_today": 2,
+        "sla_breached": 0,
+        "sla_due_soon": 0,
+    }

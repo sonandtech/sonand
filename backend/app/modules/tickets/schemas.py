@@ -1,6 +1,7 @@
-from datetime import datetime
+from datetime import date, datetime, time
+from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.modules.tickets.models import Category, EventType, Priority, Status
 from app.modules.users.schemas import UserRef
@@ -8,6 +9,15 @@ from app.modules.users.schemas import UserRef
 
 class _Out(BaseModel):
     model_config = ConfigDict(from_attributes=True)
+
+
+SlaState = Literal["none", "ok", "due_soon", "breached", "paused", "met"]
+
+
+class SlaInfo(_Out):
+    state: SlaState
+    due_at: datetime | None = None
+    target: Literal["first_response", "resolution"] | None = None
 
 
 class TicketSummary(_Out):
@@ -24,6 +34,7 @@ class TicketSummary(_Out):
     updated_at: datetime
     resolved_at: datetime | None
     closed_at: datetime | None
+    sla: SlaInfo
 
 
 class AttachmentOut(_Out):
@@ -61,6 +72,10 @@ class TicketDetail(TicketSummary):
     events: list[EventOut]
     allowed_transitions: list[Status]
     can_reopen: bool
+    first_response_due_at: datetime | None
+    resolution_due_at: datetime | None
+    first_response_at: datetime | None
+    sla_paused_at: datetime | None
 
 
 class TicketUpdate(BaseModel):
@@ -84,6 +99,8 @@ class DashboardCounts(BaseModel):
     in_progress: int
     waiting_user: int
     resolved_today: int
+    sla_breached: int
+    sla_due_soon: int
 
 
 class TicketFilters(BaseModel):
@@ -92,5 +109,64 @@ class TicketFilters(BaseModel):
     priority: list[Priority] = []
     assignee: str | None = None  # id numérico, "me" ou "none"
     q: str | None = None
+    sla: Literal["breached", "due_soon"] | None = None
+    order: Literal["updated", "sla"] = "updated"
     page: int = Field(1, ge=1)
     page_size: int = Field(20, ge=1, le=100)
+
+
+# ---------------------------------------------------------------- SLA (configuração)
+
+
+class SlaPolicyIn(_Out):
+    priority: Priority
+    first_response_minutes: int = Field(ge=1, le=60 * 24 * 60)
+    resolution_minutes: int = Field(ge=1, le=60 * 24 * 365)
+
+    @model_validator(mode="after")
+    def _check(self) -> "SlaPolicyIn":
+        if self.first_response_minutes > self.resolution_minutes:
+            raise ValueError("A primeira resposta não pode ter prazo maior que a resolução")
+        return self
+
+
+class SlaConfig(_Out):
+    policies: list[SlaPolicyIn]
+    business_start: time
+    business_end: time
+    workdays: list[int] = Field(min_length=1)
+    holidays: list[date] = []
+    always_on: bool = False
+
+    @model_validator(mode="after")
+    def _check(self) -> "SlaConfig":
+        if {p.priority for p in self.policies} != set(Priority) or len(self.policies) != 3:
+            raise ValueError("Informe uma política para cada prioridade")
+        if any(d not in range(7) for d in self.workdays):
+            raise ValueError("Dias úteis devem estar entre 0 (segunda) e 6 (domingo)")
+        if not self.always_on and self.business_start >= self.business_end:
+            raise ValueError("O início do expediente deve ser antes do fim")
+        return self
+
+
+# ---------------------------------------------------------------- métricas
+
+
+class OperatorMetrics(BaseModel):
+    user: UserRef | None  # None = linha de totais da equipe
+    first_responses: int
+    avg_first_response_minutes: float | None
+    first_response_sla_pct: float | None
+    resolved: int
+    avg_resolution_minutes: float | None
+    resolution_sla_pct: float | None
+    reopened: int
+    open_assigned: int
+    open_breached: int
+
+
+class MetricsOut(BaseModel):
+    date_from: date
+    date_to: date
+    team: OperatorMetrics
+    operators: list[OperatorMetrics]

@@ -1,4 +1,5 @@
-from typing import Annotated
+from datetime import date
+from typing import Annotated, Literal
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, File, Form, Query, UploadFile
@@ -6,13 +7,15 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import get_db
-from app.core.security import CurrentUser, StaffUser
+from app.core.security import AdminUser, CurrentUser, StaffUser
 from app.core.storage import Storage, get_storage
-from app.modules.tickets import service
+from app.modules.tickets import metrics, service
 from app.modules.tickets.models import Category, Priority, Status
 from app.modules.tickets.schemas import (
     DashboardCounts,
     MessageOut,
+    MetricsOut,
+    SlaConfig,
     TicketDetail,
     TicketFilters,
     TicketPage,
@@ -35,6 +38,8 @@ async def list_tickets(
     priority: Annotated[list[Priority] | None, Query()] = None,
     assignee: str | None = None,
     q: str | None = None,
+    sla: Literal["breached", "due_soon"] | None = None,
+    order: Literal["updated", "sla"] = "updated",
     page: Annotated[int, Query(ge=1)] = 1,
     page_size: Annotated[int, Query(ge=1, le=100)] = 20,
 ):
@@ -44,6 +49,8 @@ async def list_tickets(
         priority=priority or [],
         assignee=assignee,
         q=q,
+        sla=sla,
+        order=order,
         page=page,
         page_size=page_size,
     )
@@ -59,6 +66,27 @@ async def list_tickets(
 @router.get("/dashboard", response_model=DashboardCounts)
 async def dashboard(db: DB, _: StaffUser):
     return await service.dashboard(db)
+
+
+@router.get("/sla/config", response_model=SlaConfig)
+async def get_sla_config(db: DB, _: StaffUser):
+    return await service.get_sla_config(db)
+
+
+@router.put("/sla/config", response_model=SlaConfig)
+async def update_sla_config(data: SlaConfig, db: DB, _: AdminUser):
+    return await service.update_sla_config(db, data)
+
+
+@router.get("/metrics", response_model=MetricsOut)
+async def get_metrics(
+    db: DB,
+    user: StaffUser,
+    date_from: date | None = None,
+    date_to: date | None = None,
+):
+    """Métricas por operador. Admin vê toda a equipe; TI vê os próprios números e o total."""
+    return await metrics.operator_metrics(db, date_from=date_from, date_to=date_to, viewer=user)
 
 
 @router.post("", response_model=TicketDetail, status_code=201)

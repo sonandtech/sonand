@@ -5,6 +5,14 @@ export type Priority = 'low' | 'medium' | 'high'
 export type Status = 'open' | 'in_progress' | 'waiting_user' | 'resolved' | 'closed'
 export type EventType = 'created' | 'status_changed' | 'assignee_changed' | 'priority_changed' | 'category_changed'
 
+export type SlaState = 'none' | 'ok' | 'due_soon' | 'breached' | 'paused' | 'met'
+
+export interface SlaInfo {
+  state: SlaState
+  due_at: string | null
+  target: 'first_response' | 'resolution' | null
+}
+
 export interface TicketSummary {
   id: number
   number: number
@@ -19,6 +27,7 @@ export interface TicketSummary {
   updated_at: string
   resolved_at: string | null
   closed_at: string | null
+  sla: SlaInfo
 }
 
 export interface Attachment {
@@ -56,6 +65,10 @@ export interface TicketDetail extends TicketSummary {
   events: TicketEvent[]
   allowed_transitions: Status[]
   can_reopen: boolean
+  first_response_due_at: string | null
+  resolution_due_at: string | null
+  first_response_at: string | null
+  sla_paused_at: string | null
 }
 
 export interface TicketPage {
@@ -70,6 +83,8 @@ export interface DashboardCounts {
   in_progress: number
   waiting_user: number
   resolved_today: number
+  sla_breached: number
+  sla_due_soon: number
 }
 
 export interface TicketFilters {
@@ -78,6 +93,8 @@ export interface TicketFilters {
   priority?: Priority[]
   assignee?: string
   q?: string
+  sla?: 'breached' | 'due_soon'
+  order?: 'updated' | 'sla'
   page?: number
   page_size?: number
 }
@@ -87,4 +104,39 @@ export interface TicketUpdate {
   assignee_id?: number | null
   priority?: Priority
   category?: Category
+}
+
+export interface SlaPolicy {
+  priority: Priority
+  first_response_minutes: number
+  resolution_minutes: number
+}
+
+export interface SlaConfig {
+  policies: SlaPolicy[]
+  business_start: string
+  business_end: string
+  workdays: number[]
+  holidays: string[]
+  always_on: boolean
+}
+
+export interface OperatorMetrics {
+  user: UserRef | null
+  first_responses: number
+  avg_first_response_minutes: number | null
+  first_response_sla_pct: number | null
+  resolved: number
+  avg_resolution_minutes: number | null
+  resolution_sla_pct: number | null
+  reopened: number
+  open_assigned: number
+  open_breached: number
+}
+
+export interface MetricsOut {
+  date_from: string
+  date_to: string
+  team: OperatorMetrics
+  operators: OperatorMetrics[]
 }

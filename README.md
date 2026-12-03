@@ -65,3 +65,10 @@ Regra de perfil: se o token tiver app role `admin`/`ti`, ela vale; sem role, val
 - Anexos: PNG, JPG, GIF, WEBP e PDF até 10 MB; o tipo é detectado pelo conteúdo do arquivo, não pela extensão.
   Storage em `backend/app/core/storage.py` (`LocalStorage`); para S3/Blob, implemente `Storage` e troque `get_storage()`.
 - Busca: título, descrição ou número (`SON-0012`, `12`).
+
+## SLA e métricas
+
+- Admin configura em **Administração › SLA**: prazos por prioridade (horas úteis), expediente, dias úteis, feriados ou 24x7.
+- O relógio pausa em *Aguardando usuário* e *Resolvido*. Chamados criados antes do SLA aparecem como "Sem SLA".
+- Painel da TI: contador de SLA estourado, filtro "SLA: estourado / vence em breve" e ordenação por prazo.
+- **Tickets › Métricas**: por operador — 1ªs respostas, resolvidos, tempos médios, % no SLA, reabertos, fila e estourados.

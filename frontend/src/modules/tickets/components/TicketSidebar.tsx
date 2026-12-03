@@ -10,6 +10,7 @@ import { useReopenTicket, useStaffUsers, useUpdateTicket } from '../api'
 import { CATEGORIES, CATEGORY_LABEL, PRIORITIES, PRIORITY_LABEL, STATUS_ACTION } from '../labels'
 import type { Category, Priority, TicketDetail, TicketUpdate } from '../types'
 import { PriorityLabel } from './badges'
+import { SlaCard } from './SlaCard'
 
 const NONE = '__none__'
 
@@ -75,6 +76,8 @@ export function TicketSidebar({ ticket, user, staff }: { ticket: TicketDetail; u
           </CardContent>
         </Card>
       )}
+
+      {staff && <SlaCard ticket={ticket} />}
 
       <Card className="gap-3">
         <CardHeader>

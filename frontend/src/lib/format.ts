@@ -28,3 +28,13 @@ export function initials(name: string): string {
   const parts = name.trim().split(/\s+/)
   return ((parts[0]?.[0] ?? '') + (parts.length > 1 ? parts[parts.length - 1][0] : '')).toUpperCase()
 }
+
+/** Minutos úteis em texto curto: 45 min, 2h 30min, 26h (sem "dias": o expediente varia). */
+export function formatMinutes(minutes: number | null | undefined): string {
+  if (minutes === null || minutes === undefined) return '—'
+  const m = Math.round(minutes)
+  if (m < 60) return `${m} min`
+  const h = Math.floor(m / 60)
+  const rest = m % 60
+  return rest ? `${h}h ${rest}min` : `${h}h`
+}

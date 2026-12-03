@@ -43,8 +43,59 @@ async def clean_db():
             )
         )
         await db.execute(text("ALTER SEQUENCE ticket_number_seq RESTART WITH 1"))
+        # SLA volta ao padrão da migration
+        await db.execute(
+            text(
+                "UPDATE sla_settings SET business_start='08:00', business_end='18:00', "
+                "workdays='[0,1,2,3,4]', holidays='[]', always_on=false"
+            )
+        )
+        for prio, fr, res in (("high", 60, 480), ("medium", 240, 1440), ("low", 480, 2400)):
+            await db.execute(
+                text(
+                    "UPDATE sla_policies SET first_response_minutes=:fr, resolution_minutes=:res "
+                    "WHERE priority=:p"
+                ),
+                {"fr": fr, "res": res, "p": prio},
+            )
         await db.commit()
     yield
+
+
+class Clock:
+    """Relógio controlável usado pelas regras de SLA nos testes."""
+
+    def __init__(self, now):
+        self.now = now
+
+    def __call__(self):
+        return self.now
+
+    def advance(self, **kw):
+        from datetime import timedelta
+
+        self.now += timedelta(**kw)
+
+
+@pytest.fixture
+def clock(monkeypatch):
+    from datetime import UTC, datetime
+
+    from app.modules.tickets import metrics, service, sla
+
+    c = Clock(datetime.now(UTC).replace(microsecond=0))
+    monkeypatch.setattr(service, "utcnow", c)
+    monkeypatch.setattr(metrics, "utcnow", c)
+    monkeypatch.setattr(sla, "utcnow", c)
+    return c
+
+
+@pytest.fixture
+async def always_on():
+    """Calendário 24x7: minutos úteis = minutos corridos (testes previsíveis)."""
+    async with SessionLocal() as db:
+        await db.execute(text("UPDATE sla_settings SET always_on=true"))
+        await db.commit()
 
 
 async def _make_user(name: str, role: Role, active: bool = True) -> User:
@@ -113,3 +164,8 @@ async def carla():
 @pytest.fixture
 async def admin():
     return Api(await _make_user("Admin", Role.admin))
+
+
+@pytest.fixture
+async def diego():
+    return Api(await _make_user("Diego", Role.ti))

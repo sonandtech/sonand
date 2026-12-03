@@ -5,6 +5,8 @@ import type {
   Category,
   DashboardCounts,
   Message,
+  MetricsOut,
+  SlaConfig,
   Priority,
   TicketDetail,
   TicketFilters,
@@ -110,5 +112,25 @@ export function useAddMessage(id: number) {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ticketKeys.all })
     },
+  })
+}
+
+export function useSlaConfig() {
+  return useQuery({ queryKey: ['sla-config'], queryFn: () => api<SlaConfig>('/tickets/sla/config') })
+}
+
+export function useSaveSlaConfig() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (cfg: SlaConfig) => api<SlaConfig>('/tickets/sla/config', { method: 'PUT', json: cfg }),
+    onSuccess: (cfg) => qc.setQueryData(['sla-config'], cfg),
+  })
+}
+
+export function useMetrics(dateFrom: string, dateTo: string) {
+  return useQuery({
+    queryKey: ['tickets', 'metrics', dateFrom, dateTo],
+    queryFn: () => api<MetricsOut>('/tickets/metrics', { query: { date_from: dateFrom, date_to: dateTo } }),
+    placeholderData: keepPreviousData,
   })
 }

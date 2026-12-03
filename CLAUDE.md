@@ -58,6 +58,13 @@ Campos do chamado: número sequencial legível (ex. SON-0001), título, categori
 - **Painel TI:** contadores (Abertos, Em andamento, Aguardando usuário, Resolvidos hoje), tabela com filtros por status/categoria/prioridade/responsável, busca por texto e paginação.
 - Toda mudança de status/responsável gera registro no histórico do chamado (auditoria).
 
+### SLA e métricas
+- Metas por prioridade (1ª resposta e resolução) em **minutos úteis**, configuráveis pelo admin (`sla_policies`), com expediente, dias úteis e feriados (`sla_settings`). Padrão: Alta 1h/8h, Média 4h/24h, Baixa 8h/40h; seg–sex 08–18h.
+- Metas são gravadas no chamado na abertura (snapshot); mudança de prioridade recalcula a partir da abertura. Mudar a política não altera prazos já calculados.
+- Relógio de resolução **pausa** em "Aguardando usuário" e "Resolvido"; ao sair da pausa o prazo é estendido. 1ª resposta = primeira mensagem pública de ti/admin (nota interna não conta; resolver sem responder conta).
+- "Vence em breve" = faltam até 25% da meta, limitado a 2h. Regras em `modules/tickets/sla.py` (lógica pura, testada sem banco).
+- Métricas por operador (`/api/tickets/metrics`): 1ª resposta → quem respondeu; resolução → quem resolveu; reabertos/fila/estourados → responsável atual. Admin vê todos; ti vê só a si + total da equipe.
+
 ## Módulos futuros (não implementar ainda)
 
 - **Estoque:** itens, quantidades, movimentações, vínculo com chamados de "Pedido de equipamento".
