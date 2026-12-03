@@ -1,6 +1,6 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request, status
 
 from app.core.config import Settings, get_settings
 from app.core.security import (
@@ -12,6 +12,7 @@ from app.core.security import (
 )
 from app.core.tenancy import CurrentTenant, TenantDB, get_tenant_any_status
 from app.core.urls import tenant_url
+from app.modules.notifications.templates import send_invite
 from app.modules.platform.models import Tenant
 from app.modules.users import service
 from app.modules.users.models import Role, User
@@ -153,29 +154,42 @@ async def seats(tenant: CurrentTenant, db: TenantDB, _: AdminUser):
 
 @users_router.post("", response_model=InviteOut, status_code=201)
 async def invite_user(
-    data: UserInvite, request: Request, tenant: CurrentTenant, db: TenantDB, _: AdminUser
+    data: UserInvite,
+    request: Request,
+    background: BackgroundTasks,
+    tenant: CurrentTenant,
+    db: TenantDB,
+    _: AdminUser,
 ):
     user, raw = await service.invite_user(db, email=data.email, name=data.name, role=data.role)
     return InviteOut(
         user=UserOut.model_validate(user),
         invite_url=tenant_url(request, tenant.slug, f"/convite/{raw}"),
         expires_at=user.invite_expires_at,
+        emailed=send_invite(background, request, tenant, user, raw, reset=False),
     )
 
 
 @users_router.post("/{user_id}/invite", response_model=InviteOut)
 async def reissue_invite(
-    user_id: int, request: Request, tenant: CurrentTenant, db: TenantDB, _: AdminUser
+    user_id: int,
+    request: Request,
+    background: BackgroundTasks,
+    tenant: CurrentTenant,
+    db: TenantDB,
+    _: AdminUser,
 ):
     """Gera novo link de convite (pendente) ou de redefinição de senha."""
     user = await service.get_user(db, user_id)
     if user is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Usuário não encontrado")
+    reset = user.status != "invited"
     raw = await service.reissue_invite(db, user)
     return InviteOut(
         user=UserOut.model_validate(user),
         invite_url=tenant_url(request, tenant.slug, f"/convite/{raw}"),
         expires_at=user.invite_expires_at,
+        emailed=send_invite(background, request, tenant, user, raw, reset=reset),
     )
 
 

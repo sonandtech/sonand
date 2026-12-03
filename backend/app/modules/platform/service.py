@@ -120,10 +120,11 @@ async def admin_invite(db: AsyncSession, tenant: Tenant, *, email: str, name: st
             db.add(user)
         elif not user.is_active:
             await ensure_seat(db, Role.admin)  # reativar ocupa vaga de novo
+        reset = user.password_hash is not None
         user.role = Role.admin
         user.is_active = True
         raw = users_service._issue_invite(user)
         await db.commit()
-        return raw, user.invite_expires_at
+        return raw, user.invite_expires_at, reset
     finally:
         db.info.pop(TENANT_KEY, None)

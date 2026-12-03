@@ -80,3 +80,11 @@ async def usage_by_tenant(db: AsyncSession) -> dict[int, int]:
     """
     rows = await db.execute(text("SELECT tenant_id, active_users, admins FROM tenant_seat_usage()"))
     return {r.tenant_id: billable(r.active_users, r.admins) for r in rows}
+
+
+async def ticket_usage_by_tenant(db: AsyncSession) -> dict[int, tuple[int, int]]:
+    """Chamados em aberto e abertos nos últimos 30 dias, por empresa (função 0006)."""
+    rows = await db.execute(
+        text("SELECT tenant_id, open_tickets, tickets_30d FROM tenant_ticket_usage()")
+    )
+    return {r.tenant_id: (r.open_tickets, r.tickets_30d) for r in rows}

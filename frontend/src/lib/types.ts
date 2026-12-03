@@ -20,6 +20,7 @@ export interface Invite {
   user: User
   invite_url: string
   expires_at: string
+  emailed: boolean
 }
 
 export const ROLE_LABEL: Record<Role, string> = {

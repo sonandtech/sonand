@@ -110,3 +110,13 @@ async def test_console_sets_limit_and_sees_usage_only(operator, acme, admin):
     )
     t = created.json()["tenant"]
     assert (t["max_users"], t["users_used"]) == (5, 0)  # o admin convidado é o incluso
+
+
+async def test_console_ticket_counts(operator, acme, ana, admin):
+    t = await ana.new_ticket()
+    await ana.new_ticket()
+    await admin.patch(f"/api/tickets/{t['id']}", json={"status": "resolved"})
+    row = next(
+        x for x in (await operator.get("/api/platform/tenants")).json() if x["id"] == acme.id
+    )
+    assert (row["tickets_open"], row["tickets_30d"]) == (1, 2)

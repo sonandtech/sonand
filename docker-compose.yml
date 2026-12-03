@@ -1,3 +1,5 @@
+# Ambiente local completo: `docker compose up` e abra http://sonand.localhost:5173
+# (migrations e dados de exemplo rodam sozinhos; e-mails caem no Mailpit em http://localhost:8025)
 services:
   db:
     image: postgres:16
@@ -16,9 +18,18 @@ services:
       interval: 5s
       retries: 10
 
+  # Caixa de entrada de teste: todo e-mail enviado pelo sistema aparece aqui, nada sai da máquina
+  mailpit:
+    image: axllent/mailpit:latest
+    ports:
+      - "8025:8025"   # interface web
+      - "1025:1025"   # SMTP
+
   api:
     build: ./backend
-    env_file: .env
+    env_file:
+      - path: .env
+        required: false
     environment:
       # API conecta com o papel sem privilégios (RLS ativo); migrations com o dono
       DATABASE_URL: postgresql+asyncpg://sonand_app:${APP_DB_PASSWORD:-sonand_app}@db:5432/${POSTGRES_DB:-sonand}
@@ -26,7 +37,16 @@ services:
       TEST_DATABASE_URL: postgresql+asyncpg://sonand_app:${APP_DB_PASSWORD:-sonand_app}@db:5432/sonand_test
       TEST_MIGRATIONS_DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-sonand}:${POSTGRES_PASSWORD:-sonand}@db:5432/sonand_test
       UPLOAD_DIR: /data/uploads
-    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+      BASE_DOMAIN: localhost
+      DEV_LOGIN: "true"
+      MAIL_BACKEND: smtp
+      SMTP_HOST: mailpit
+      SMTP_PORT: "1025"
+      SMTP_STARTTLS: "false"
+      WATCHFILES_FORCE_POLLING: "true"   # --reload funcionar com pastas montadas no Windows
+    command: >
+      sh -c "alembic upgrade head && python -m app.seed &&
+             uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload"
     ports:
       - "8000:8000"
     volumes:
@@ -35,11 +55,14 @@ services:
     depends_on:
       db:
         condition: service_healthy
+      mailpit:
+        condition: service_started
 
   web:
     build: ./frontend
     environment:
       VITE_API_PROXY: http://api:8000
+      VITE_POLLING: "true"   # recarregar ao salvar, com pastas montadas no Windows
     ports:
       - "5173:5173"
     volumes:

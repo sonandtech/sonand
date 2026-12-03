@@ -2,12 +2,13 @@ from datetime import date
 from typing import Annotated, Literal
 from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, File, Form, Query, UploadFile
+from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, Query, Request, UploadFile
 from fastapi.responses import StreamingResponse
 
 from app.core.security import AdminUser, CurrentUser, StaffUser
 from app.core.storage import Storage, get_storage
-from app.core.tenancy import TenantDB
+from app.core.tenancy import CurrentTenant, TenantDB
+from app.modules.notifications.service import TicketNotifier
 from app.modules.tickets import metrics, service
 from app.modules.tickets.models import Category, Priority, Status
 from app.modules.tickets.schemas import (
@@ -88,9 +89,19 @@ async def get_metrics(
     return await metrics.operator_metrics(db, date_from=date_from, date_to=date_to, viewer=user)
 
 
+def _notifier(
+    request: Request, background: BackgroundTasks, tenant: CurrentTenant, db: DB
+) -> TicketNotifier:
+    return TicketNotifier(db, background, request, tenant)
+
+
+Notify = Annotated[TicketNotifier, Depends(_notifier)]
+
+
 @router.post("", response_model=TicketDetail, status_code=201)
 async def create_ticket(
     db: DB,
+    notify: Notify,
     storage: Store,
     user: CurrentUser,
     title: Annotated[str, Form(min_length=1, max_length=200)],
@@ -110,6 +121,7 @@ async def create_ticket(
         priority=priority,
         files=pending,
     )
+    await notify.created(ticket)
     return await service.load_detail(db, ticket, user)
 
 
@@ -120,16 +132,21 @@ async def get_ticket(ticket_id: int, db: DB, user: CurrentUser):
 
 
 @router.patch("/{ticket_id}", response_model=TicketDetail)
-async def update_ticket(ticket_id: int, data: TicketUpdate, db: DB, user: StaffUser):
+async def update_ticket(
+    ticket_id: int, data: TicketUpdate, db: DB, user: StaffUser, notify: Notify
+):
     ticket = await service.get_ticket_for_user(db, ticket_id, user)
+    old_status, old_assignee = ticket.status, ticket.assignee_id
     ticket = await service.update_ticket(db, ticket, user, data.model_dump(exclude_unset=True))
+    await notify.updated(ticket, user, old_status=old_status, old_assignee_id=old_assignee)
     return await service.load_detail(db, ticket, user)
 
 
 @router.post("/{ticket_id}/reopen", response_model=TicketDetail)
-async def reopen_ticket(ticket_id: int, db: DB, user: CurrentUser):
+async def reopen_ticket(ticket_id: int, db: DB, user: CurrentUser, notify: Notify):
     ticket = await service.get_ticket_for_user(db, ticket_id, user)
     ticket = await service.reopen_ticket(db, ticket, user)
+    await notify.reopened(ticket, user)
     return await service.load_detail(db, ticket, user)
 
 
@@ -139,6 +156,7 @@ async def add_message(
     db: DB,
     storage: Store,
     user: CurrentUser,
+    notify: Notify,
     body: Annotated[str, Form()] = "",
     internal: Annotated[bool, Form()] = False,
     files: Annotated[list[UploadFile] | None, File()] = None,
@@ -148,6 +166,7 @@ async def add_message(
     message = await service.add_message(
         db, storage, ticket, user, body=body, internal=internal, files=pending
     )
+    await notify.message(ticket, message, user)
     detail = await service.load_detail(db, ticket, user)
     return next(m for m in detail["messages"] if m["id"] == message.id)
 

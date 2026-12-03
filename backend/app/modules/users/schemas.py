@@ -37,6 +37,7 @@ class InviteOut(BaseModel):
     user: UserOut
     invite_url: str
     expires_at: datetime
+    emailed: bool = False  # convite também enviado por e-mail
 
 
 class DevLoginIn(BaseModel):

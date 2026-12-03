@@ -9,6 +9,7 @@ export default defineConfig({
   resolve: { alias: { '@': path.resolve(import.meta.dirname, './src') } },
   server: {
     port: 5173,
+    watch: process.env.VITE_POLLING ? { usePolling: true, interval: 300 } : undefined,
     // Multiempresa: a API identifica a empresa pelo Host (acme.localhost:5173), então o
     // proxy precisa repassar o Host original em vez do host do backend.
     proxy: {

@@ -202,7 +202,10 @@ function CreateCompany({ onDone }: { onDone: () => void }) {
           <a href={created.tenant.url} className="text-primary underline" target="_blank" rel="noreferrer">
             {created.tenant.url}
           </a>
-          . Envie ao administrador da empresa o link abaixo para ele definir a senha (válido por 72h):
+          .{' '}
+          {created.emailed
+            ? "Enviamos o convite por e-mail ao administrador; o link também está abaixo (válido por 72h):"
+            : 'Envie ao administrador da empresa o link abaixo para ele definir a senha (válido por 72h):'}
         </p>
         <CopyLink url={created.admin_invite_url} label="Link de convite do administrador" />
         <Button variant="ghost" onClick={onDone}>
@@ -328,6 +331,10 @@ function CompanyRow({ c }: { c: Company }) {
           </button>
           {over && <div className="text-xs text-destructive">acima do contratado</div>}
         </TableCell>
+        <TableCell className="hidden lg:table-cell" title="Em aberto · abertos nos últimos 30 dias">
+          {c.tickets_open} abertos
+          <div className="text-xs text-muted-foreground">{c.tickets_30d} em 30 dias</div>
+        </TableCell>
         <TableCell className="hidden md:table-cell">{c.entra_tenant_id ? 'Microsoft + senha' : 'Senha'}</TableCell>
         <TableCell>
           <Badge
@@ -361,7 +368,7 @@ function CompanyRow({ c }: { c: Company }) {
       </TableRow>
       {panel === 'seats' && (
         <TableRow className="hover:bg-transparent">
-          <TableCell colSpan={7} className="bg-muted/40">
+          <TableCell colSpan={8} className="bg-muted/40">
             <form
               className="flex flex-wrap items-end gap-2"
               onSubmit={(e) => {
@@ -397,7 +404,7 @@ function CompanyRow({ c }: { c: Company }) {
       )}
       {(inviting || invite) && (
         <TableRow className="hover:bg-transparent">
-          <TableCell colSpan={7} className="bg-muted/40">
+          <TableCell colSpan={8} className="bg-muted/40">
             {invite ? (
               <div className="space-y-2">
                 <p className="text-sm">Envie este link ao administrador (válido por 72h):</p>
@@ -486,6 +493,7 @@ function Companies({ user, onLogout }: { user: PlatformUser; onLogout: () => voi
                 <TableHead>Empresa</TableHead>
                 <TableHead>Prefixo</TableHead>
                 <TableHead>Usuários</TableHead>
+                <TableHead className="hidden lg:table-cell">Chamados</TableHead>
                 <TableHead className="hidden md:table-cell">Login</TableHead>
                 <TableHead>Situação</TableHead>
                 <TableHead className="hidden lg:table-cell">Criada em</TableHead>
@@ -495,14 +503,14 @@ function Companies({ user, onLogout }: { user: PlatformUser; onLogout: () => voi
             <TableBody>
               {isLoading && (
                 <TableRow>
-                  <TableCell colSpan={7}>
+                  <TableCell colSpan={8}>
                     <Skeleton className="h-5 w-full" />
                   </TableCell>
                 </TableRow>
               )}
               {data?.length === 0 && (
                 <TableRow className="hover:bg-transparent">
-                  <TableCell colSpan={7} className="py-10 text-center text-muted-foreground">
+                  <TableCell colSpan={8} className="py-10 text-center text-muted-foreground">
                     <Building2 className="mx-auto mb-2 size-6" />
                     Nenhuma empresa cadastrada.
                   </TableCell>

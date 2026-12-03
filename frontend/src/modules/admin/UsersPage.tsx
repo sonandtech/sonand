@@ -36,8 +36,16 @@ export function InviteLink({ invite, onClose }: { invite: Invite; onClose: () =>
   return (
     <div className="space-y-2 rounded-lg border border-primary/30 bg-accent/50 p-3">
       <p className="text-sm">
-        Envie este link para <strong>{invite.user.email}</strong>. Ele define a senha e vale até{' '}
-        {formatDateTime(invite.expires_at)}.
+        {invite.emailed ? (
+          <>
+            Enviamos o link por e-mail para <strong>{invite.user.email}</strong>. Se preferir, copie e envie você mesmo.
+          </>
+        ) : (
+          <>
+            Envie este link para <strong>{invite.user.email}</strong>.
+          </>
+        )}{' '}
+        Ele define a senha e vale até {formatDateTime(invite.expires_at)}.
       </p>
       <div className="flex gap-2">
         <Input readOnly value={invite.invite_url} onFocus={(e) => e.target.select()} aria-label="Link de convite" />

@@ -42,6 +42,16 @@ class Settings(BaseSettings):
     s3_region: str = ""
     max_upload_mb: int = 10
 
+    # E-mail: console (só registra no log), smtp, memory (testes) ou disabled
+    mail_backend: Literal["console", "smtp", "memory", "disabled"] = "console"
+    mail_from: str = "Sonand <nao-responda@sonand.local>"
+    smtp_host: str = "localhost"
+    smtp_port: int = 587
+    smtp_username: str = ""
+    smtp_password: str = ""
+    smtp_starttls: bool = True
+    smtp_ssl: bool = False  # SMTPS direto (porta 465)
+
     # Servir o frontend compilado pela API (imagem única em produção)
     static_dir: str = ""
 

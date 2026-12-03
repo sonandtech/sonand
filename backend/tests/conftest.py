@@ -23,6 +23,7 @@ os.environ["APP_ENV"] = "test"
 os.environ["DEV_LOGIN"] = "true"
 os.environ["BASE_DOMAIN"] = "sonand.test"
 os.environ["ALLOW_TENANT_HEADER"] = "false"
+os.environ["MAIL_BACKEND"] = "memory"
 os.environ["UPLOAD_DIR"] = tempfile.mkdtemp(prefix="sonand-uploads-")
 
 import pytest  # noqa: E402
@@ -84,7 +85,10 @@ async def _create_tenant(slug: str, name: str, prefix: str) -> Tenant:
 
 @pytest.fixture(autouse=True)
 async def clean_db():
+    from app.core import mail
+
     await owner_sql(f"TRUNCATE {TABLES} RESTART IDENTITY CASCADE")
+    mail.outbox.clear()
     yield
 
 

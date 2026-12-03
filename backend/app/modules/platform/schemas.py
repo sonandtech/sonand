@@ -59,6 +59,8 @@ class TenantOut(BaseModel):
     created_at: datetime
     url: str = ""
     users_used: int = 0  # vagas ocupadas (ativos + convites, sem 1 admin)
+    tickets_open: int = 0
+    tickets_30d: int = 0
 
 
 class TenantCreate(BaseModel):
@@ -117,8 +119,10 @@ class AdminInviteIn(BaseModel):
 class TenantCreated(BaseModel):
     tenant: TenantOut
     admin_invite_url: str
+    emailed: bool = False
 
 
 class AdminInviteOut(BaseModel):
     invite_url: str
     expires_at: datetime
+    emailed: bool = False

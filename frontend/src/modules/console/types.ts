@@ -15,6 +15,8 @@ export interface Company {
   max_users: number | null
   /** vagas ocupadas (ativos + convites pendentes, sem o admin incluso) */
   users_used: number
+  tickets_open: number
+  tickets_30d: number
   created_at: string
   url: string
 }
@@ -26,6 +28,7 @@ export function seatsLabel(c: Pick<Company, 'max_users' | 'users_used'>): string
 export interface CompanyCreated {
   tenant: Company
   admin_invite_url: string
+  emailed: boolean
 }
 
 /** O console da Sonand fica em admin.<domínio>; o resto dos subdomínios são empresas. */
